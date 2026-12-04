@@ -3,10 +3,10 @@ const pool = require('../db/pool');
 
 
 //Funcion del modelo (crear Usuario)
-const crearUsuario = async (nombre, email, password, rol) => {
+const crearUsuario = async (nombre, email, password) => {
     const response = await pool.query(
-        "INSERT INTO usuarios (nombre, email, password_hash, rol) VALUES ($1, $2, $3, $4) RETURNING *",
-        [nombre, email, password, rol]
+        "INSERT INTO usuarios (nombre, email, password_hash, rol) VALUES ($1, $2, $3, 'cobrador') RETURNING *",
+        [nombre, email, password]
     )
     return response.rows[0];
 }
@@ -46,14 +46,30 @@ const actualizarUsuario = async (id, nombre, email, rol) => {
 
 
 
-//Funcion del modelo (eliminar Usuario por Id)
-const eliminarUsuario = async (id) => {
+//Funcion del modelo (buscar Usuario por email)
+const buscarUsuarioPorEmail = async (email) => {
     const response = await pool.query(
-        'DELETE FROM usuarios WHERE id = $1 RETURNING id',
+        `SELECT id, nombre, email, rol,activo, creado_en, password_hash
+         FROM usuarios WHERE email = $1`,
+        [email]
+    );
+    return response.rows[0];
+};
+
+
+
+
+
+
+//Funcion del modelo (desactivar Usuario por Id)
+const desactivarUsuario = async (id) => {
+    const response = await pool.query(
+        'UPDATE usuarios SET activo = false WHERE id = $1 RETURNING id',
         [id]
     );
     return response.rows[0];
 };
+
 
 
 
@@ -63,5 +79,6 @@ module.exports = {
     listarUsuarios,
     obtenerUsuarioPorId,
     actualizarUsuario,
-    eliminarUsuario
+    buscarUsuarioPorEmail,
+    desactivarUsuario
 }

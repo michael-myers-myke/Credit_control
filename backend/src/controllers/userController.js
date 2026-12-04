@@ -1,5 +1,4 @@
-const { emit } = require('../app');
-const { crearUsuario, listarUsuarios, obtenerUsuarioPorId, actualizarUsuario, eliminarUsuario } = require('../models/userModel');
+const { crearUsuario, listarUsuarios, obtenerUsuarioPorId, actualizarUsuario, desactivarUsuario } = require('../models/userModel');
 const bcrypt = require('bcrypt');
 
 
@@ -8,13 +7,13 @@ const bcrypt = require('bcrypt');
 //Funcion del controlador para (Crear usuario)
 const crearUsuarioController = async (req, res) => {
     try {
-        const { nombre, email, password, rol } = req.body;
-        if (!nombre || !email || !password || !rol) {
+        const { nombre, email, password } = req.body;
+        if (!nombre || !email || !password) {
             res.status(400).json({ message: "Datos incompletos para crear el usuario" });
         }
 
         const hashedPassword = await bcrypt.hash(password, 10);
-        const usuario = await crearUsuario(nombre, email, hashedPassword, rol);
+        const usuario = await crearUsuario(nombre, email, hashedPassword);
 
         return res.status(201).json(usuario);
 
@@ -79,22 +78,8 @@ const actualizarUsuarioController = async (req, res) => {
 }
 
 
-const eliminarUsuarioController = async (req,res) => {
-    try {
-        const id = req.params.id;
 
-        const eliminar = await eliminarUsuario(id);
 
-        if(!eliminar) {
-            return res.status(404).json({msg: "usuario no encontrado"});
-        }
-
-        return res.status(200).json({msg: "Usuario eliminado correctamente"});
-    } catch (error) {
-        console.error("Ha ocurrido un error con el usuario", error);
-        return res.status(500).json({msg: "error interno del servidor"});
-    }
-}
 
 
 
@@ -108,5 +93,5 @@ module.exports = {
     listarUsuariosController,
     listarUsuarioPorId,
     actualizarUsuarioController,
-    eliminarUsuarioController
+    
 }
