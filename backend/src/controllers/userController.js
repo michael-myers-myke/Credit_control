@@ -1,4 +1,4 @@
-const { crearUsuario, listarUsuarios, obtenerUsuarioPorId, actualizarUsuario, desactivarUsuario } = require('../models/userModel');
+const { crearUsuario, listarUsuarios, obtenerUsuarioPorId, actualizarUsuario } = require('../models/userModel');
 const bcrypt = require('bcrypt');
 
 

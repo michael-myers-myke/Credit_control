@@ -61,14 +61,8 @@ const buscarUsuarioPorEmail = async (email) => {
 
 
 
-//Funcion del modelo (desactivar Usuario por Id)
-const desactivarUsuario = async (id) => {
-    const response = await pool.query(
-        'UPDATE usuarios SET activo = false WHERE id = $1 RETURNING id',
-        [id]
-    );
-    return response.rows[0];
-};
+
+
 
 
 
@@ -80,5 +74,5 @@ module.exports = {
     obtenerUsuarioPorId,
     actualizarUsuario,
     buscarUsuarioPorEmail,
-    desactivarUsuario
+   
 }
