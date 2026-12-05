@@ -5,6 +5,7 @@ const userRoutes = require('./routes/user.routes');
 const authRoutes = require('./routes/auth.routes');
 const ciudadesRouter = require('./routes/ciudades.routes');
 const rutasRouter = require('./routes/rutas.routes');
+const clientesRouter = require('./routes/clientes.routes');
 
 
 
@@ -18,6 +19,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/ciudades', ciudadesRouter);
 app.use('/api/rutas', rutasRouter);
+app.use('/api/clientes', clientesRouter);
 
 
 
