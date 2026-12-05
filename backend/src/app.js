@@ -4,6 +4,7 @@ const cors = require('cors');
 const userRoutes = require('./routes/user.routes'); 
 const authRoutes = require('./routes/auth.routes');
 const ciudadesRouter = require('./routes/ciudades.routes');
+const rutasRouter = require('./routes/rutas.routes');
 
 
 
@@ -16,6 +17,7 @@ app.use(express.json());
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/ciudades', ciudadesRouter);
+app.use('/api/rutas', rutasRouter);
 
 
 
