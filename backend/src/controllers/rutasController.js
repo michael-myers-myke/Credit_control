@@ -1,5 +1,11 @@
-const { response } = require('express');
-const { crearRuta } = require('../models/rutasModel');
+
+const {
+    crearRuta,
+    listarRutas,
+    listarRutasPorId,
+    actualizarRuta
+} = require('../models/rutasModel');
+
 const { obtenerUsuarioPorId } = require('../models/userModel');
 
 
@@ -34,6 +40,55 @@ const crearRutaController = async (req, res) => {
 
 
 
+const listarRutasController = async (req, res) => {
+    try {
+        const rutas = await listarRutas();
+        return res.status(200).json(rutas);
+    } catch (error) {
+        res.status(500).json({ msg: "Ha ocurrido un error interno del servidor" });
+    }
+}
+
+
+
+const listarRutasPorIdController = async (req, res) => {
+    try {
+        const id = req.params.id
+        const ruta = await listarRutasPorId(id);
+
+        if (!ruta) {
+            return res.status(400).json({ msg: "ruta no encontrada" });
+        }
+        return res.status(200).json(ruta);
+    } catch (error) {
+        res.status(500).json({ msg: "Ha ocurrido un error interno con el servidor" });
+    }
+}
+
+
+
+const actualizarRutaController = async (req, res) => {
+    try {
+        const id = req.params.id;
+        const { nombre } = req.body;
+
+        if (!nombre) {
+            return res.status(404).json({ msg: "Datos incompletos" });
+        }
+
+        const ruta = await actualizarRuta(id, nombre);
+
+        return res.status(200).json(ruta);
+    } catch (error) {
+        res.status(500).json({ msg: "Ha ocurrido un error interno con el servidor" });
+    }
+}
+
+
+
 module.exports = {
-    crearRutaController
+    crearRutaController,
+    listarRutasController,
+    listarRutasPorIdController,
+    actualizarRutaController
 }
