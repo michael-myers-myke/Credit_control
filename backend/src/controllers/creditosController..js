@@ -37,7 +37,7 @@ const crearCreditoController = async (req, res) => {
         const numCuotas = Number(num_cuotas);
 
         //Validaciones
-        
+
         if (!Number.isInteger(clienteId) || clienteId <= 0) {
             return res.status(400).json({ message: 'cliente_id debe ser un número válido' });
         }
@@ -159,11 +159,12 @@ const anularCreditoController = async (req, res) => {
             return res.status(409).json({ message: `El crédito ya está ${credito.estado}` });
         }
 
-        const actualizado = await cambiarEstadoCredito(id, 'anulado');
+        const actualizado = await cambiarEstadoCredito(id, 'cancelado');
 
         return res.status(200).json(actualizado);
     } catch (error) {
         if (error.code === '23514') {
+            console.error('CHECK violado:', error.constraint, error.detail);
             return res.status(400).json({ message: 'Estado no permitido' });
         }
         console.error('Error al anular crédito:', error);
