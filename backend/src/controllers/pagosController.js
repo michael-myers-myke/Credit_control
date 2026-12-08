@@ -91,6 +91,6 @@ const listarPagosPorCreditoController = async (req, res) => {
 module.exports = {
     registrarPagoController,
     listarPagosController,
-    listarPagosPorCreditoController,
+    listarPagosPorCreditoController
 };
 

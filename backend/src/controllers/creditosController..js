@@ -10,16 +10,10 @@ const {
 
 const { calcularCuotas, PERIODICIDADES_VALIDAS } = require('../utils/calcularCuotas');
 const { obtenerClientePorId, obtenerClientePorIdYCobrador } = require('../models/clientesModel');
+const { esFechaValida } = require('../utils/fechas');
 
 
-const esFechaValida = (texto) => {
-    if (typeof texto !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(texto)) return false;
-    const [anio, mes, dia] = texto.split('-').map(Number);
-    const fecha = new Date(Date.UTC(anio, mes - 1, dia));
-    return fecha.getUTCFullYear() === anio &&
-        fecha.getUTCMonth() === mes - 1 &&
-        fecha.getUTCDate() === dia;
-};
+
 
 
 const crearCreditoController = async (req, res) => {
