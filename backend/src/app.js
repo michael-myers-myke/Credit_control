@@ -9,6 +9,7 @@ const clientesRouter = require('./routes/clientes.routes');
 const creditosRoutes = require('./routes/creditos.routes');
 const pagosRouter = require('./routes/pagos.routes');
 const gastosRouter = require('./routes/gastos.routes');
+const cajaRouter = require('./routes/caja.routes');
 
 
 
@@ -26,6 +27,7 @@ app.use('/api/clientes', clientesRouter);
 app.use('/api/creditos', creditosRoutes);
 app.use('/api/pagos', pagosRouter);
 app.use('/api/gastos', gastosRouter);
+app.use('/api/caja', cajaRouter);
 
 
 
