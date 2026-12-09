@@ -11,6 +11,7 @@ const {
 const { calcularCuotas, PERIODICIDADES_VALIDAS } = require('../utils/calcularCuotas');
 const { obtenerClientePorId, obtenerClientePorIdYCobrador } = require('../models/clientesModel');
 const { esFechaValida } = require('../utils/fechas');
+const { diaCerrado } = require('../models/cierresModel');
 
 
 
@@ -59,6 +60,14 @@ const crearCreditoController = async (req, res) => {
             return res.status(400).json({ msg: "El cliente no existe o no ha sido encontrado" });
         }
 
+
+        const rutaId = cliente.ruta_id;
+
+        
+        if(await diaCerrado(rutaId, fecha_desembolso)) {
+            return res.status(409).json({msg: "el dia esta cerrato para la ruta de este cliente"});
+        }
+
         const cuotas = calcularCuotas({
             monto: montoNum,
             tasaInteres: tasa,
@@ -70,6 +79,7 @@ const crearCreditoController = async (req, res) => {
         const credito = await crearCredito(
             {
                 clienteId,
+                rutaId,
                 usuarioId: req.user.id,
                 monto: montoNum,
                 tasaInteres: tasa,

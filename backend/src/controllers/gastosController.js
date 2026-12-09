@@ -1,6 +1,7 @@
 const { crearGasto, listarGastos } = require('../models/gastosModel');
 const { esFechaValida, hoyColombia } = require('../utils/fechas');
 const { listarRutasPorId } = require('../models/rutasModel');
+const { diaCerrado } = require('../models/cierresModel');
 
 
 const crearGastoController = async (req, res) => {
@@ -34,13 +35,20 @@ const crearGastoController = async (req, res) => {
         }
 
 
+        const fecha = hoyColombia();
+
+        if (await diaCerrado(rutaId, fecha)) {
+            return res.status(409).json({msg: "El dia ya esta cerrado para esta  ruta"});
+        }
+   
+        
         const gasto = await crearGasto({
             rutaId,
             usuarioId: req.user.id,
             descripcion,
             monto: montoNum,
             categoria,
-            fecha: hoyColombia()
+            fecha
         });
 
         return res.status(201).json(gasto);

@@ -1,6 +1,7 @@
 const { crearMovimiento, listarMovimientos, calcularCaja } = require('../models/cajaModel');
 const { listarRutasPorId } = require('../models/rutasModel');
 const { esFechaValida, hoyColombia } = require('../utils/fechas');
+const { diaCerrado } = require('../models/cierresModel');
 
 const TIPOS_MOVIMIENTO = ['base_inicial', 'aporte', 'retiro', 'devolucion'];
 
@@ -39,13 +40,19 @@ const crearMovimientoController = async (req, res) => {
             return res.status(404).json({ msg: "No se encontro la ruta" });
         }
 
+        const fecha = hoyColombia();
+
+        if(await diaCerrado(rutaId, fecha)){
+            return res.status(409).json({msg: "El dia esta cerrado para esta ruta"});
+        }
+        
         const movimiento = await crearMovimiento({
             rutaId,
             tipo,
             monto: montoNum,
             descripcion,
             usuarioId: req.user.id,
-            fecha: hoyColombia()
+            fecha
         });
 
         return res.status(201).json(movimiento);

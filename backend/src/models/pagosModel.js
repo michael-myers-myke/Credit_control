@@ -3,7 +3,7 @@ const pool = require('../db/pool');
 
 const obtenerCuotaParaPago = async (client, cuotaId, cobradorId) => {
     const result = await client.query(
-        `SELECT q.id, q.credito_id, q.valor, q.estado, cr.estado AS estado_credito
+        `SELECT q.id, q.credito_id, q.valor, q.estado, cr.estado AS estado_credito, cr.ruta_id
         FROM cuotas q
         JOIN creditos cr ON cr.id = q.credito_id
         JOIN clientes cl ON cl.id = cr.cliente_id
@@ -30,11 +30,12 @@ const obtenerSaldoCuota = async (client, cuotaId) => {
 };
 
 
-const insertarPago = async (client, { cuotaId, cobradorId, monto, metodoPago }) => {
+const insertarPago = async (client, { cuotaId, rutaId, cobradorId, monto, metodoPago }) => {
     const result = await client.query(
-        `INSERT into pagos (cuota_id, cobrador_id, monto, metodo_pago, fecha_pago)
-        VALUES ($1, $2, $3, $4, NOW()) RETURNING *`,
-        [cuotaId, cobradorId, monto, metodoPago]
+        `INSERT into pagos (cuota_id, ruta_id, cobrador_id, monto, metodo_pago, fecha_pago)
+        VALUES ($1, $2, $3, $4, $5,  NOW()) 
+        RETURNING id, cuota_id, ruta_id, cobrador_id, monto, metodo_pago, fecha_pago`,
+        [cuotaId, rutaId, cobradorId, monto, metodoPago]
     );
     return result.rows[0];
 };

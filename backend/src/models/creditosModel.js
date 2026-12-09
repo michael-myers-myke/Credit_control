@@ -4,7 +4,7 @@ const pool = require('../db/pool');
 
 
 const crearCredito = async (datos, cuotas) => {
-    const { clienteId, usuarioId, monto, tasaInteres, numCuotas, periodicidad, fechaDesembolso } = datos;
+    const { clienteId, rutaId, usuarioId, monto, tasaInteres, numCuotas, periodicidad, fechaDesembolso } = datos;
 
 
     const client = await pool.connect();
@@ -14,10 +14,11 @@ const crearCredito = async (datos, cuotas) => {
 
         const creditoResult = await client.query(
             `INSERT INTO creditos
-            (cliente_id, usuario_id, monto, tasa_interes, num_cuotas, periodicidad, fecha_desembolso, estado)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, 'activo')
-            RETURNING *`,
-            [clienteId, usuarioId, monto, tasaInteres, numCuotas, periodicidad, fechaDesembolso]
+            (cliente_id, ruta_id, usuario_id, monto, tasa_interes, num_cuotas, periodicidad, fecha_desembolso, estado)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8,  'activo')
+            RETURNING id, cliente_id, ruta_id, usuario_id, monto, tasa_interes, num_cuotas,
+               periodicidad, TO_CHAR(fecha_desembolso, 'YYYY-MM-DD') AS fecha_desembolso, estado`,
+            [clienteId, rutaId, usuarioId, monto, tasaInteres, numCuotas, periodicidad, fechaDesembolso]
         );
 
         const credito = creditoResult.rows[0];

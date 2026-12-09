@@ -10,6 +10,8 @@ const {
     contarCuotasNoPagadas,
     marcarCreditoPago,
 } = require('../models/pagosModel');
+const { diaCerrado } = require('../models/cierresModel');
+const { hoyColombia } = require('../utils/fechas');
 
 
 const aCentavos = (valor) => Math.round(Number(valor) * 100);
@@ -24,6 +26,10 @@ const registrarPago = async ({ cuotaId, monto, metodoPago, cobradorId, esAdmin }
         const cuota = await obtenerCuotaParaPago(client, cuotaId, esAdmin ? null : cobradorId);
         if (!cuota) {
             throw new ErrorNegocio('Cuota No encontrada', 404);
+        }
+
+        if(await diaCerrado(cuota.ruta_id, hoyColombia(), client)){
+            throw new ErrorNegocio('El dia esta cerrado para esta ruta', 409);
         }
 
         if (['cancelado', 'pagado'].includes(cuota.estado_credito)) {
@@ -45,7 +51,7 @@ const registrarPago = async ({ cuotaId, monto, metodoPago, cobradorId, esAdmin }
         }
 
         //Registrar el pago
-        const pago = await insertarPago(client, { cuotaId, cobradorId, monto, metodoPago });
+        const pago = await insertarPago(client, { cuotaId, rutaId: cuota.ruta_id, cobradorId, monto, metodoPago });
 
 
         const nuevoSaldoCentavos = saldoCentavos - montoCentavos;
