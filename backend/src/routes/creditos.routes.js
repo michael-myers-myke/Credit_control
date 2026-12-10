@@ -4,7 +4,7 @@ const {
     listarCreditosController,
     obtenerCreditoController,
     anularCreditoController
-} = require('../controllers/creditosController.');
+} = require('../controllers/creditosController');
 const {verificarToken, permitirRoles} = require('../middlewares/auth');
 
 const router = express.Router();
