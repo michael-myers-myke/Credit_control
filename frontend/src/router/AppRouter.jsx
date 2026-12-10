@@ -1,3 +1,4 @@
+
 import {
     Routes,
     Route,
@@ -10,7 +11,10 @@ import { DashboardPage } from '../features/dashboard/pages/DashboardPage'
 import { ProtectedRoute } from './ProtectedRoute'
 import { PublicRoute } from './PublicRoute'
 
+import { DashboardLayout } from '../layouts/DashboardLayout'
+
 export const AppRouter = () => {
+
     return (
         <Routes>
 
@@ -27,10 +31,15 @@ export const AppRouter = () => {
             {/* Rutas protegidas */}
             <Route element={<ProtectedRoute />}>
 
-                <Route
-                    path="/dashboard"
-                    element={<DashboardPage />}
-                />
+                {/* Layout administrativo */}
+                <Route element={<DashboardLayout />}>
+
+                    <Route
+                        path="/dashboard"
+                        element={<DashboardPage />}
+                    />
+
+                </Route>
 
             </Route>
 

@@ -1,58 +1,40 @@
+
 import { useAuth } from '../../../hooks/useAuth'
-import { Button, Card, Badge } from '../../../components/ui'
+import { Card } from '../../../components/ui'
 
 export const DashboardPage = () => {
 
-    const { usuario, logout } = useAuth()
+  const { usuario } = useAuth()
 
-    return (
-        <main className="min-h-screen p-6">
+  return (
+    <div className="space-y-6">
 
-            <Card className="max-w-xl mx-auto">
+      <div>
 
-                <h1 className="text-2xl font-bold">
-                    Bienvenido, {usuario?.nombre}
-                </h1>
+        <h1 className="text-3xl font-bold text-text">
+          Dashboard
+        </h1>
 
-                <p className="text-muted mt-2">
-                    Has iniciado sesión correctamente.
-                </p>
+        <p className="text-muted mt-2">
+          Bienvenido, {usuario?.nombre}.
+          Aquí podrás consultar tus operaciones.
+        </p>
 
-                <div className="space-y-3 my-6">
+      </div>
 
-                    <p>
-                        ID: {usuario?.id}
-                    </p>
+      <Card>
 
-                    <p>
-                        Correo: {usuario?.email}
-                    </p>
+        <h2 className="text-xl font-semibold">
+          Resumen general
+        </h2>
 
-                    <p>
-                        Rol: <Badge variant="info">
-                            {usuario?.rol}
-                        </Badge>
-                    </p>
+        <p className="text-muted mt-2">
+          Próximamente visualizaremos las estadísticas
+          de Credit Control.
+        </p>
 
-                    <p>
-                        Estado: <Badge
-                            variant={usuario?.activo ? 'success' : 'danger'}
-                        >
-                            {usuario?.activo ? 'Activo' : 'Inactivo'}
-                        </Badge>
-                    </p>
+      </Card>
 
-                </div>
-
-                <Button
-                    variant="danger"
-                    onClick={logout}
-                >
-                    Cerrar sesión
-                </Button>
-
-            </Card>
-
-        </main>
-    )
+    </div>
+  )
 }
