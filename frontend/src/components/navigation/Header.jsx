@@ -3,7 +3,7 @@ import { Menu } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
 
 import { UserMenu } from './UserMenu'
-import { navigation } from '../../config/navigation'
+import { navigationRoutes } from '../../config/navigation'
 
 export const Header = ({
   onOpenSidebar,
@@ -12,17 +12,21 @@ export const Header = ({
 
   const { pathname } = useLocation()
 
-  // Obtener todas las opciones de navegación
-  const navigationItems = navigation.flatMap(
-    group => group.items
-  )
-
+ 
   // Identificar la página actual
-  const currentPage = navigationItems.find(item =>
+  const currentPage = navigationRoutes.find(item =>
     pathname === item.path ||
     pathname.startsWith(`${item.path}/`)
   )
 
+
+  const pageTitle =
+  currentPage?.label ||
+  (pathname === '/403'
+    ? 'Acceso denegado'
+    : 'Página no encontrada')
+
+  
   return (
     <header className="
       h-18 shrink-0
@@ -62,7 +66,7 @@ export const Header = ({
             text-base font-semibold
             text-text truncate
           ">
-            {currentPage?.label || 'Credit Control'}
+            {pageTitle}
           </h2>
 
         </div>

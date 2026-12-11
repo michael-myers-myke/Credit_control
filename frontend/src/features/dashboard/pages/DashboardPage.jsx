@@ -1,6 +1,10 @@
 
 import { useAuth } from '../../../hooks/useAuth'
+
 import { Card } from '../../../components/ui'
+
+import { PageHeader } from
+  '../../../components/common/PageHeader'
 
 export const DashboardPage = () => {
 
@@ -9,18 +13,13 @@ export const DashboardPage = () => {
   return (
     <div className="space-y-6">
 
-      <div>
-
-        <h1 className="text-3xl font-bold text-text">
-          Dashboard
-        </h1>
-
-        <p className="text-muted mt-2">
-          Bienvenido, {usuario?.nombre}.
-          Aquí podrás consultar tus operaciones.
-        </p>
-
-      </div>
+      <PageHeader
+        title="Dashboard"
+        description={
+          `Bienvenido, ${usuario?.nombre}.
+          Aquí podrás consultar tus operaciones.`
+        }
+      />
 
       <Card>
 
