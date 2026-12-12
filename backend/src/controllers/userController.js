@@ -9,7 +9,7 @@ const crearUsuarioController = async (req, res) => {
     try {
         const { nombre, email, password } = req.body;
         if (!nombre || !email || !password) {
-            res.status(400).json({ message: "Datos incompletos para crear el usuario" });
+            return res.status(400).json({ message: "Datos incompletos para crear el usuario" });
         }
 
         const hashedPassword = await bcrypt.hash(password, 10);

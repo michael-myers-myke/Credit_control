@@ -4,6 +4,7 @@ import { jwtDecode } from 'jwt-decode'
 
 import { AuthContext } from './AuthContext'
 import { loginRequest } from '../features/auth/services/authService'
+import { queryClient } from '../api/queryClient'
 
 import {
   saveSession,
@@ -37,7 +38,9 @@ export const AuthProvider = ({ children }) => {
       usuario: data.usuario
     }
 
+    
     saveSession(newSession)
+    queryClient.clear()
     setSession(newSession)
 
     return data.usuario
@@ -46,6 +49,7 @@ export const AuthProvider = ({ children }) => {
   // Función para cerrar sesión
   const logout = () => {
     clearSession()
+    queryClient.clear()
     setSession(null)
   }
 
@@ -54,6 +58,7 @@ export const AuthProvider = ({ children }) => {
 
     const handleUnauthorized = () => {
       clearSession()
+      queryClient.clear()
       setSession(null)
     }
 
@@ -82,6 +87,7 @@ export const AuthProvider = ({ children }) => {
 
     const expireSession = () => {
       clearSession()
+      queryClient.clear() 
       setSession(null)
     }
 
