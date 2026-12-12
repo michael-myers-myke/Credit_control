@@ -1,5 +1,7 @@
 
 import { Plus } from 'lucide-react'
+import { useState } from 'react'
+import { UsuarioModal } from '../components/UsuarioModal'
 
 import {
   Button,
@@ -107,6 +109,40 @@ export const UsuariosPage = () => {
   }
 
 
+  const [isModalOpen, setIsModalOpen] = useState(false)
+
+  const [usuarioSeleccionado, setUsuarioSeleccionado] = useState(null)
+
+
+  // Abrir modal para crear un usuario
+  const handleCrearUsuario = () => {
+
+    setUsuarioSeleccionado(null)
+
+    setIsModalOpen(true)
+
+  }
+
+
+  // Abrir modal para editar un usuario
+  const handleEditarUsuario = (usuario) => {
+
+    setUsuarioSeleccionado(usuario)
+
+    setIsModalOpen(true)
+
+  }
+
+
+  // Cerrar el modal
+  const handleCerrarModal = () => {
+
+    setIsModalOpen(false)
+
+    setUsuarioSeleccionado(null)
+
+  }
+
   return (
     <div className="space-y-6">
 
@@ -114,7 +150,7 @@ export const UsuariosPage = () => {
         title="Usuarios"
         description="Administra los usuarios del sistema."
         actions={
-          <Button onClick={handleCreate}>
+          <Button onClick={handleCrearUsuario}>
             <Plus size={18} />
             Nuevo usuario
           </Button>
@@ -165,7 +201,7 @@ export const UsuariosPage = () => {
           <UsuariosTable
             usuarios={paginatedData}
             isLoading={isPending}
-            onEdit={handleEdit}
+            onEdit={handleEditarUsuario}
             hasFilters={hasFilters}
           />
 
@@ -180,7 +216,14 @@ export const UsuariosPage = () => {
               onPageChange={goToPage}
             />
 
+
           )}
+
+          <UsuarioModal
+            isOpen={isModalOpen}
+            onClose={handleCerrarModal}
+            usuario={usuarioSeleccionado}
+          />
 
         </>
 

@@ -7,5 +7,26 @@ export const obtenerUsuarios = async ({ signal } = {}) => {
         signal
     })
 
+    return response.data
+}
+
+
+export const crearUsuario = async (datos) => {
+
+    const response = await axiosClient.post(
+        '/users',
+        datos
+    )
+
     return response.data;
+}
+
+export const actualizarUsuario = async ({id, datos}) => {
+
+    const response = await axiosClient.put(
+        `/users/${id}`,
+        datos
+    )
+
+    return response.data
 }

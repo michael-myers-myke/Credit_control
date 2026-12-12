@@ -5,7 +5,7 @@ const pool = require('../db/pool');
 //Funcion del modelo (crear Usuario)
 const crearUsuario = async (nombre, email, password) => {
     const response = await pool.query(
-        "INSERT INTO usuarios (nombre, email, password_hash, rol) VALUES ($1, $2, $3, 'cobrador') RETURNING id, nombre, email, rol, activo, creado_en *",
+        "INSERT INTO usuarios (nombre, email, password_hash, rol) VALUES ($1, $2, $3, 'cobrador') RETURNING id, nombre, email, rol, activo, creado_en",
         [nombre, email, password]
     )
     return response.rows[0];

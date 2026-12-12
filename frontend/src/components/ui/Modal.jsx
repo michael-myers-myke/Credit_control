@@ -1,3 +1,4 @@
+
 import { useEffect, useId, useRef } from 'react'
 import { X } from 'lucide-react'
 
@@ -5,12 +6,17 @@ export const Modal = ({
     open,
     onClose,
     title,
-    children
+    children,
+    description,
+    isSubmitting = false
 }) => {
+
     const dialogRef = useRef(null)
     const titleId = useId()
+    const descriptionId = useId()
 
     useEffect(() => {
+
         const dialog = dialogRef.current
 
         if (open && !dialog.open) {
@@ -18,48 +24,95 @@ export const Modal = ({
         } else if (!open && dialog.open) {
             dialog.close()
         }
+
     }, [open])
 
+
+    // Controlar el cierre del modal
+    const handleClose = () => {
+
+        if (!isSubmitting) {
+            onClose()
+        }
+
+    }
+
+
     return (
+
         <dialog
             ref={dialogRef}
             aria-labelledby={titleId}
+            aria-describedby={
+                description ? descriptionId : undefined
+            }
             onCancel={(event) => {
                 event.preventDefault()
-                onClose()
+                handleClose()
             }}
             className="
-        fixed inset-0 m-auto
-        w-[calc(100%-2rem)] max-w-lg
-        max-h-[90vh] overflow-y-auto
-        rounded-card bg-surface
-        text-text shadow-xl
-        backdrop:bg-slate-900/50
-      "
+                fixed inset-0 m-auto
+                w-[calc(100%-2rem)] max-w-lg
+                max-h-[90vh] overflow-y-auto
+                rounded-card bg-surface
+                text-text shadow-xl
+                backdrop:bg-slate-900/50
+            "
         >
+
             <div className="p-5">
 
                 <header className="
-          flex items-center justify-between
-          border-b border-border pb-4 mb-4
-        ">
-                    <h2 id={titleId} className="text-lg font-semibold">
-                        {title}
-                    </h2>
+                    flex items-start justify-between
+                    gap-4 border-b border-border
+                    pb-4 mb-4
+                ">
+
+                    <div>
+
+                        <h2
+                            id={titleId}
+                            className="text-lg font-semibold"
+                        >
+                            {title}
+                        </h2>
+
+                        {description && (
+
+                            <p
+                                id={descriptionId}
+                                className="text-sm text-muted mt-1"
+                            >
+                                {description}
+                            </p>
+
+                        )}
+
+                    </div>
 
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={handleClose}
+                        disabled={isSubmitting}
                         aria-label="Cerrar modal"
-                        className="p-2 rounded-control hover:bg-slate-100"
+                        className="
+                            p-2 rounded-control
+                            hover:bg-slate-100
+                            disabled:opacity-50
+                            disabled:cursor-not-allowed
+                        "
                     >
                         <X size={20} />
                     </button>
+
                 </header>
 
                 {children}
 
             </div>
+
         </dialog>
+
     )
+
 }

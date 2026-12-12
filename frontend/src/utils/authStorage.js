@@ -19,7 +19,7 @@ export const getSession = () => {
         const session = sessionStorage.getItem(STORAGE_KEY);
 
         return session ? JSON.parse(session) : null
-    } catch (error) {
+    } catch  {
         return null
     }
 }
@@ -46,7 +46,7 @@ export const isTokenValid = (token) => {
         return(
             typeof decoded.exp === 'number' && decoded.exp * 1000 > Date.now()
         )
-    } catch (error) {
+    } catch {
         return false
     }
 }
