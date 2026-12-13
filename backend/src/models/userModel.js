@@ -28,11 +28,15 @@ const listarUsuarios = async () => {
 //Funcion del modelo (Listar Usuario por Id)
 const obtenerUsuarioPorId = async (id) => {
     const response = await pool.query(
-        'SELECT id, nombre, email, rol FROM usuarios WHERE id = $1',
+        `SELECT id, nombre, email, rol, activo, creado_en
+         FROM usuarios
+         WHERE id = $1`,
         [id]
     );
+
     return response.rows[0];
 };
+
 
 
 //Funcion del modelo (actualizar Usuario por Id)
@@ -60,12 +64,19 @@ const buscarUsuarioPorEmail = async (email) => {
 };
 
 
+// Funcion del modelo (Cambiar estado del usuario)
+const cambiarEstadoUsuario = async (id, activo) => {
 
+    const response = await pool.query(
+        `UPDATE usuarios
+         SET activo = $1
+         WHERE id = $2
+         RETURNING id, nombre, email, rol, activo, creado_en`,
+        [activo, id]
+    );
 
-
-
-
-
+    return response.rows[0];
+};
 
 
 
@@ -77,5 +88,6 @@ module.exports = {
     obtenerUsuarioPorId,
     actualizarUsuario,
     buscarUsuarioPorEmail,
+    cambiarEstadoUsuario
    
 }

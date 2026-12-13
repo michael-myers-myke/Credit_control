@@ -13,7 +13,8 @@ import { useActualizarUsuario } from '../hooks/useActualizarUsuario'
 export const UsuarioModal = ({
     isOpen,
     onClose,
-    usuario = null
+    usuario = null,
+    disableRoleChange = false
 }) => {
 
     // Determinar la operación
@@ -38,7 +39,15 @@ export const UsuarioModal = ({
         if (mutation.isPending) return
 
         const payload = isEditing
-            ? { id: usuario.id, datos }
+            ? {
+                id: usuario.id,
+                datos: {
+                    ...datos,
+                    rol: disableRoleChange
+                        ? usuario.rol
+                        : datos.rol
+                }
+            }
             : datos
 
 
@@ -120,6 +129,8 @@ export const UsuarioModal = ({
                     onCancel={handleClose}
                     isSubmitting={mutation.isPending}
                     serverError={serverError}
+                    disableRoleChange={disableRoleChange}
+
                 />
 
             )}

@@ -1,5 +1,10 @@
 
-import { Pencil } from 'lucide-react'
+import {
+  Pencil,
+  UserCheck,
+  UserX,
+  Lock
+} from 'lucide-react'
 
 import {
   DataTable,
@@ -11,6 +16,8 @@ export const UsuariosTable = ({
   usuarios = [],
   isLoading = false,
   onEdit,
+  onChangeStatus,
+  currentUserId = null,
   hasFilters = false
 }) => {
 
@@ -88,21 +95,91 @@ export const UsuariosTable = ({
         </Badge>
       )
     },
+
     {
       key: 'acciones',
       header: 'Acciones',
 
-      render: usuario => (
-        <Button
-          variant="ghost"
-          onClick={() => onEdit?.(usuario)}
-          disabled={!onEdit}
-          aria-label={`Editar ${usuario.nombre}`}
-        >
-          <Pencil size={17} />
-        </Button>
-      )
+      render: usuario => {
+
+        const isCurrentUser =
+          currentUserId != null &&
+          String(usuario.id) === String(currentUserId)
+
+        const isActive = usuario.activo === true
+
+        const hasValidStatus =
+          typeof usuario.activo === 'boolean'
+
+        const isStatusDisabled =
+          currentUserId == null ||
+          isCurrentUser ||
+          !hasValidStatus ||
+          !onChangeStatus
+
+        const statusLabel = isCurrentUser
+          ? 'No puedes cambiar el estado de tu propia cuenta'
+          : currentUserId == null
+            ? 'No se pudo identificar tu sesión'
+            : !hasValidStatus
+              ? 'Estado del usuario no disponible'
+              : isActive
+                ? `Desactivar ${usuario.nombre}`
+                : `Activar ${usuario.nombre}`
+
+        return (
+
+          <div className="flex items-center gap-1">
+
+            {/* Editar usuario */}
+            <Button
+              variant="ghost"
+              onClick={() => onEdit?.(usuario)}
+              disabled={!onEdit}
+              aria-label={`Editar ${usuario.nombre}`}
+              title={`Editar ${usuario.nombre}`}
+              className="px-3"
+            >
+              <Pencil size={17} />
+            </Button>
+
+            {/* Cambiar estado */}
+            <span title={statusLabel}>
+
+              <Button
+                variant="ghost"
+                onClick={() => onChangeStatus?.(usuario)}
+                disabled={isStatusDisabled}
+                aria-label={statusLabel}
+                className={`
+                            px-3
+                            ${isCurrentUser
+                    ? 'text-muted'
+                    : isActive
+                      ? 'text-danger hover:bg-red-50'
+                      : 'text-emerald-600 hover:bg-emerald-50'
+                  }
+                        `}
+              >
+
+                {isCurrentUser
+                  ? <Lock size={17} />
+                  : isActive
+                    ? <UserX size={17} />
+                    : <UserCheck size={17} />
+                }
+
+              </Button>
+
+            </span>
+
+          </div>
+
+        )
+
+      }
     }
+
   ]
 
   return (

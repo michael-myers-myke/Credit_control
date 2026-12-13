@@ -30,3 +30,16 @@ export const actualizarUsuario = async ({id, datos}) => {
 
     return response.data
 }
+
+
+
+// Cambiar el estado de un usuario
+export const cambiarEstadoUsuario = async ({ id, activo }) => {
+
+    const response = await axiosClient.patch(
+        `/users/${id}/estado`,
+        { activo }
+    );
+
+    return response.data;
+};

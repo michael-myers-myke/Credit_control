@@ -2,6 +2,8 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { UsuarioModal } from '../components/UsuarioModal'
+import { UsuarioEstadoModal } from '../components/UsuarioEstadoModal'
+import { useAuth } from '../../../hooks/useAuth'
 
 import {
   Button,
@@ -34,6 +36,11 @@ import { useUsuariosFilters } from
 
 
 export const UsuariosPage = () => {
+
+  const { usuario } = useAuth()
+
+  const currentUserId = usuario?.id ?? null
+
 
   // 1. Obtener los usuarios del backend
   const {
@@ -99,19 +106,13 @@ export const UsuariosPage = () => {
   }
 
 
-  // 5. Acciones pendientes del bloque A.4
-  const handleEdit = usuario => {
-    console.log('Editar usuario:', usuario)
-  }
-
-  const handleCreate = () => {
-    console.log('Crear usuario')
-  }
-
-
   const [isModalOpen, setIsModalOpen] = useState(false)
 
   const [usuarioSeleccionado, setUsuarioSeleccionado] = useState(null)
+
+  const [isEstadoModalOpen, setIsEstadoModalOpen] = useState(false)
+
+  const [usuarioEstadoSeleccionado, setUsuarioEstadoSeleccionado] = useState(null)
 
 
   // Abrir modal para crear un usuario
@@ -142,6 +143,46 @@ export const UsuariosPage = () => {
     setUsuarioSeleccionado(null)
 
   }
+
+
+  // Abrir modal de cambio de estado
+
+  const handleCambiarEstadoUsuario = (usuario) => {
+
+    // Verificar que exista una sesión identificada
+    if (currentUserId == null) return
+
+    // Impedir el cambio de estado de la propia cuenta
+    if (String(usuario.id) === String(currentUserId)) {
+      return
+    }
+
+    // Verificar que el estado sea válido
+    if (typeof usuario.activo !== 'boolean') {
+      return
+    }
+
+    setUsuarioEstadoSeleccionado(usuario)
+
+    setIsEstadoModalOpen(true)
+
+  }
+
+
+
+  // Cerrar modal de cambio de estado
+  const handleCerrarEstadoModal = () => {
+
+    setIsEstadoModalOpen(false)
+
+    setUsuarioEstadoSeleccionado(null)
+
+  }
+
+  const isEditingOwnAccount =
+    currentUserId != null &&
+    usuarioSeleccionado != null &&
+    String(usuarioSeleccionado.id) === String(currentUserId)
 
   return (
     <div className="space-y-6">
@@ -198,12 +239,16 @@ export const UsuariosPage = () => {
           )}
 
 
+
           <UsuariosTable
             usuarios={paginatedData}
             isLoading={isPending}
             onEdit={handleEditarUsuario}
+            onChangeStatus={handleCambiarEstadoUsuario}
+            currentUserId={currentUserId}
             hasFilters={hasFilters}
           />
+
 
 
           {!isPending && (
@@ -223,6 +268,15 @@ export const UsuariosPage = () => {
             isOpen={isModalOpen}
             onClose={handleCerrarModal}
             usuario={usuarioSeleccionado}
+            disableRoleChange={
+              currentUserId == null || isEditingOwnAccount
+            }
+          />
+
+          <UsuarioEstadoModal
+            isOpen={isEstadoModalOpen}
+            onClose={handleCerrarEstadoModal}
+            usuario={usuarioEstadoSeleccionado}
           />
 
         </>

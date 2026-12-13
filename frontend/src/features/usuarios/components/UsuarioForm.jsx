@@ -26,7 +26,8 @@ export const UsuarioForm = ({
     onSubmit,
     onCancel,
     isSubmitting = false,
-    serverError = ''
+    serverError = '',
+    disableRoleChange = false
 }) => {
 
     // Determinar el modo del formulario
@@ -113,6 +114,8 @@ export const UsuarioForm = ({
 
 
             {/* Rol: únicamente al editar */}
+
+            {/* Rol: únicamente al editar */}
             {isEditing && (
 
                 <Controller
@@ -127,8 +130,18 @@ export const UsuarioForm = ({
                                 options={roleOptions}
                                 value={field.value}
                                 onChange={field.onChange}
-                                disabled={isSubmitting}
+                                disabled={
+                                    isSubmitting || disableRoleChange
+                                }
                             />
+
+                            {disableRoleChange && (
+
+                                <p className="text-xs text-muted mt-2">
+                                    No puedes modificar el rol de esta cuenta.
+                                </p>
+
+                            )}
 
                             {errors.rol && (
 
@@ -144,6 +157,7 @@ export const UsuarioForm = ({
                 />
 
             )}
+
 
 
             {/* Errores del servidor */}
