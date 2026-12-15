@@ -1,94 +1,143 @@
 
 const {
-    crearRuta,
-    listarRutas,
-    listarRutasPorId,
-    actualizarRuta
-} = require('../models/rutasModel');
+    crearRutaService,
+    listarRutasService,
+    listarRutaPorIdService,
+    actualizarRutaService,
+    cambiarEstadoRutaService
+} = require('../services/rutasService');
 
-const { obtenerUsuarioPorId } = require('../models/userModel');
+const { ErrorNegocio } = require('../utils/errores');
 
 
-const crearRutaController = async (req, res) => {
-    try {
-        const { nombre, id_ciudad, cobrador_id } = req.body;
+// Manejo de errores
+const manejarError = (error, res) => {
 
-        if (!nombre || !id_ciudad || !cobrador_id) {
-            return res.status(400).json({ msg: "Faltan datos obligatorios" });
-        }
+    if (error instanceof ErrorNegocio) {
 
-        const ciudadId = Number(id_ciudad);
-        const cobradorId = Number(cobrador_id);
+        return res.status(error.status).json({
+            message: error.message
+        });
 
-        const cobrador = await obtenerUsuarioPorId(cobradorId);
-
-        const ruta = await crearRuta(nombre, ciudadId, cobradorId);
-
-        return res.status(201).json(ruta);
-    } catch (error) {
-        if (error.code === '23503') {
-            return res.status(400).json({ message: 'La ciudad indicada no existe' });
-        }
-        if (error.code === '23505') {
-            return res.status(409).json({ message: 'Ya existe una ruta con ese nombre en esa ciudad' });
-        }
-        console.error('Error al crear ruta:', error);
-        return res.status(500).json({ message: 'Error interno del servidor' });
     }
+
+    console.error('Error en módulo de rutas:', error);
+
+    return res.status(500).json({
+        message: 'Error interno del servidor'
+    });
+
 };
 
 
+// Crear ruta
+const crearRutaController = async (req, res) => {
+
+    try {
+
+        const ruta = await crearRutaService(
+            req.body ?? {}
+        );
+
+        return res.status(201).json(ruta);
+
+    } catch (error) {
+
+        return manejarError(error, res);
+
+    }
+
+};
 
 
+// Listar rutas
 const listarRutasController = async (req, res) => {
+
     try {
-        const rutas = await listarRutas();
+
+        const rutas = await listarRutasService(
+            req.user
+        );
+
         return res.status(200).json(rutas);
+
     } catch (error) {
-        res.status(500).json({ msg: "Ha ocurrido un error interno del servidor" });
+
+        return manejarError(error, res);
+
     }
-}
+
+};
 
 
-
+// Consultar ruta por ID
 const listarRutasPorIdController = async (req, res) => {
+
     try {
-        const id = req.params.id
-        const ruta = await listarRutasPorId(id);
 
-        if (!ruta) {
-            return res.status(400).json({ msg: "ruta no encontrada" });
-        }
+        const ruta = await listarRutaPorIdService(
+            req.params.id,
+            req.user
+        );
+
         return res.status(200).json(ruta);
+
     } catch (error) {
-        res.status(500).json({ msg: "Ha ocurrido un error interno con el servidor" });
+
+        return manejarError(error, res);
+
     }
-}
+
+};
 
 
-
+// Actualizar ruta
 const actualizarRutaController = async (req, res) => {
+
     try {
-        const id = req.params.id;
-        const { nombre } = req.body;
 
-        if (!nombre) {
-            return res.status(404).json({ msg: "Datos incompletos" });
-        }
-
-        const ruta = await actualizarRuta(id, nombre);
+        const ruta = await actualizarRutaService(
+            req.params.id,
+            req.body ?? {}
+        );
 
         return res.status(200).json(ruta);
-    } catch (error) {
-        res.status(500).json({ msg: "Ha ocurrido un error interno con el servidor" });
-    }
-}
 
+    } catch (error) {
+
+        return manejarError(error, res);
+
+    }
+
+};
+
+
+// Cambiar estado
+const cambiarEstadoRutaController = async (req, res) => {
+
+    try {
+
+        const ruta = await cambiarEstadoRutaService(
+            req.params.id,
+            req.body?.activa,
+            req.user.id
+        );
+
+        return res.status(200).json(ruta);
+
+    } catch (error) {
+
+        return manejarError(error, res);
+
+    }
+
+};
 
 
 module.exports = {
     crearRutaController,
     listarRutasController,
     listarRutasPorIdController,
-    actualizarRutaController
-}
+    actualizarRutaController,
+    cambiarEstadoRutaController
+};

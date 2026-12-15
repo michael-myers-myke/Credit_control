@@ -1,94 +1,122 @@
-const { diaCerrado, crearCierre, reabrirCierre, listarCierres } = require('../models/cierresModel');
-const { calcularCaja } = require('../models/cajaModel');
-const { listarRutasPorId } = require('../models/rutasModel'); // tu nombre real
-const { esFechaValida, hoyColombia } = require('../utils/fechas');
+const {
+    listarCierres
+} = require('../models/cierresModel');
 
-const aCentavos = (valor) => Math.round(Number(valor) * 100);
-const aTexto = (centavos) => (centavos / 100).toFixed(2);
+const {
+    cerrarDiaService,
+    reabrirDiaService
+} = require('../services/cierresService');
 
-// Valida ruta + fecha + propiedad. Devuelve { ruta, fecha } o { error: {status, message} }
-const validarRutaYFecha = async (req, { permitirTodas }) => {
-    const rutaId = Number(req.body.ruta_id);
-    if (!Number.isInteger(rutaId) || rutaId <= 0) {
-        return { error: { status: 400, message: 'ruta_id es obligatorio y debe ser válido' } };
+const {
+    esFechaValida
+} = require('../utils/fechas');
+
+const {
+    ErrorNegocio
+} = require('../utils/errores');
+
+
+const manejarErrorCierre = (error, res) => {
+
+    if (error instanceof ErrorNegocio) {
+        return res.status(error.status).json({
+            message: error.message
+        });
     }
 
-    const fecha = req.body.fecha || hoyColombia();
-    if (!esFechaValida(fecha)) {
-        return { error: { status: 400, message: 'fecha debe tener formato YYYY-MM-DD' } };
-    }
-    if (fecha > hoyColombia()) {
-        return { error: { status: 400, message: 'No se puede operar sobre una fecha futura' } };
-    }
-
-    const ruta = await listarRutasPorId(rutaId);
-    const esDueno = ruta && ruta.cobrador_id === req.user.id;
-    if (!ruta || (!permitirTodas && !esDueno)) {
-        return { error: { status: 404, message: 'Ruta no encontrada' } };
+    if (
+        error.code === '23505' &&
+        error.constraint === 'cierres_dia_vigente_unico'
+    ) {
+        return res.status(409).json({
+            message: 'Ese día ya está cerrado para esta ruta'
+        });
     }
 
-    return { ruta, fecha };
+    if (
+        error.code === '40P01' ||
+        error.code === '40001'
+    ) {
+        return res.status(409).json({
+            message: 'Conflicto concurrente. Intenta nuevamente'
+        });
+    }
+
+    if (error.code === '22003') {
+        return res.status(409).json({
+            message: 'Los totales del cierre exceden el rango monetario permitido'
+        });
+    }
+
+    console.error('Error en módulo de cierres:', error);
+
+    return res.status(500).json({
+        message: 'Error interno del servidor'
+    });
+
 };
 
+
 const cerrarDiaController = async (req, res) => {
+
     try {
-        // El admin puede cerrar cualquier ruta; el cobrador solo las suyas
-        const v = await validarRutaYFecha(req, { permitirTodas: req.user.rol === 'admin' });
-        if (v.error) return res.status(v.error.status).json({ message: v.error.message });
 
-        const { ruta, fecha } = v;
+        const { ruta_id, fecha } = req.body ?? {};
 
-        if (await diaCerrado(ruta.id, fecha)) {
-            return res.status(409).json({ message: 'Ese día ya está cerrado para esta ruta' });
+        if (
+            !['number', 'string'].includes(typeof ruta_id) ||
+            !/^\d+$/.test(String(ruta_id))
+        ) {
+            return res.status(400).json({
+                message: 'ruta_id debe ser un número válido'
+            });
         }
 
-        // Reutiliza el cálculo de la caja: no se duplica el SQL
-        const t = await calcularCaja(ruta.id, fecha);
-        const cajaFinal =
-            aCentavos(t.movimientos) + aCentavos(t.cobrado_acum)
-            - aCentavos(t.prestado_acum) - aCentavos(t.gastos_acum);
-
-        const cierre = await crearCierre({
-            rutaId: ruta.id,
-            fecha,
-            cajaFinal: aTexto(cajaFinal),
-            totalCobrado: t.cobrado_dia,
-            totalPrestado: t.prestado_dia,
-            totalGastos: t.gastos_dia,
-            cerradoPor: req.user.id,   // del TOKEN
+        const cierre = await cerrarDiaService({
+            rutaId: Number(ruta_id),
+            usuarioId: req.user.id,
+            fecha
         });
 
         return res.status(201).json(cierre);
+
     } catch (error) {
-        // Dos cierres simultáneos: el índice único parcial rechaza el segundo
-        if (error.code === '23505') {
-            return res.status(409).json({ message: 'Ese día ya está cerrado para esta ruta' });
-        }
-        console.error('Error al cerrar día:', error);
-        return res.status(500).json({ message: 'Error interno del servidor' });
+
+        return manejarErrorCierre(error, res);
+
     }
+
 };
 
 const reabrirDiaController = async (req, res) => {
+
     try {
-        const v = await validarRutaYFecha(req, { permitirTodas: true }); // solo admin llega aquí
-        if (v.error) return res.status(v.error.status).json({ message: v.error.message });
 
-        const reabierto = await reabrirCierre({
-            rutaId: v.ruta.id,
-            fecha: v.fecha,
-            reabiertoPor: req.user.id,
-        });
+        const { ruta_id, fecha } = req.body ?? {};
 
-        if (!reabierto) {
-            return res.status(404).json({ message: 'No hay un cierre vigente para esa ruta y fecha' });
+        if (
+            !['number', 'string'].includes(typeof ruta_id) ||
+            !/^\d+$/.test(String(ruta_id))
+        ) {
+            return res.status(400).json({
+                message: 'ruta_id debe ser un número válido'
+            });
         }
 
+        const reabierto = await reabrirDiaService({
+            rutaId: Number(ruta_id),
+            usuarioId: req.user.id,
+            fecha
+        });
+
         return res.status(200).json(reabierto);
+
     } catch (error) {
-        console.error('Error al reabrir día:', error);
-        return res.status(500).json({ message: 'Error interno del servidor' });
+
+        return manejarErrorCierre(error, res);
+
     }
+
 };
 
 const listarCierresController = async (req, res) => {

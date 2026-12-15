@@ -1,3 +1,4 @@
+
 const { ErrorNegocio } = require('./errores');
 
 const {
@@ -22,10 +23,12 @@ const validarId = (id) => {
         id > 0 &&
         id <= 2147483647
     );
+
 };
 
 
-const bloquearContextoFinanciero = async ({
+// Bloquear y validar usuario y ruta
+const bloquearUsuarioYRuta = async ({
     usuarioId,
     rutaId,
     rolesPermitidos,
@@ -46,7 +49,6 @@ const bloquearContextoFinanciero = async ({
         );
     }
 
-    // 1. Bloquear usuario
     const usuario = await obtenerUsuarioParaActualizar(
         usuarioId,
         client
@@ -66,7 +68,6 @@ const bloquearContextoFinanciero = async ({
         );
     }
 
-    // 2. Bloquear ruta
     const ruta = await obtenerRutaParaActualizar(
         rutaId,
         client
@@ -96,10 +97,29 @@ const bloquearContextoFinanciero = async ({
         );
     }
 
-    // 3. Obtener fecha después de los bloqueos
+    return { usuario, ruta };
+
+};
+
+
+// Mantener compatibilidad con gastos y caja
+const bloquearContextoFinanciero = async ({
+    usuarioId,
+    rutaId,
+    rolesPermitidos,
+    client
+}) => {
+
+    const { usuario, ruta } =
+        await bloquearUsuarioYRuta({
+            usuarioId,
+            rutaId,
+            rolesPermitidos,
+            client
+        });
+
     const fecha = hoyColombia();
 
-    // 4. Validar cierre contable
     if (await diaCerrado(ruta.id, fecha, client)) {
         throw new ErrorNegocio(
             'El día está cerrado para esta ruta',
@@ -112,10 +132,12 @@ const bloquearContextoFinanciero = async ({
         ruta,
         fecha
     };
+
 };
 
 
 module.exports = {
     validarId,
+    bloquearUsuarioYRuta,
     bloquearContextoFinanciero
 };

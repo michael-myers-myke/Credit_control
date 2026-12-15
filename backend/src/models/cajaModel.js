@@ -279,11 +279,151 @@ const registrarDevolucionCredito = async (
 
 
 
+const obtenerSaldoMinimoDesdeFecha = async (
+    rutaId,
+    fechaDesde,
+    fechaHasta,
+    client = pool
+) => {
+
+    const result = await client.query(
+        `WITH operaciones AS (
+
+            -- Movimientos de caja
+            SELECT
+                fecha,
+                CASE
+                    WHEN tipo = 'retiro' THEN -monto
+                    ELSE monto
+                END AS importe
+            FROM caja_movimientos
+            WHERE ruta_id = $1
+              AND fecha <= $3::date
+
+            UNION ALL
+
+            -- Pagos recibidos
+            SELECT
+                (
+                    fecha_pago AT TIME ZONE 'America/Bogota'
+                )::date AS fecha,
+                monto AS importe
+            FROM pagos
+            WHERE ruta_id = $1
+              AND fecha_pago < (
+                  ($3::date + 1)::timestamp
+                  AT TIME ZONE 'America/Bogota'
+              )
+
+            UNION ALL
+
+            -- Desembolsos
+            SELECT
+                fecha_desembolso AS fecha,
+                -monto AS importe
+            FROM creditos
+            WHERE ruta_id = $1
+              AND fecha_desembolso <= $3::date
+              AND NOT (
+                  estado = 'cancelado'
+                  AND tipo_cancelacion
+                      IS NOT DISTINCT FROM 'error_registro'
+              )
+
+            UNION ALL
+
+            -- Gastos
+            SELECT
+                fecha,
+                -monto AS importe
+            FROM gastos
+            WHERE ruta_id = $1
+              AND fecha <= $3::date
+
+        ),
+
+        saldo_anterior AS (
+
+            SELECT
+                COALESCE(SUM(importe), 0) AS saldo
+            FROM operaciones
+            WHERE fecha < $2::date
+
+        ),
+
+        operaciones_diarias AS (
+
+            SELECT
+                fecha,
+                SUM(importe) AS neto
+            FROM operaciones
+            WHERE fecha >= $2::date
+            GROUP BY fecha
+
+        ),
+
+        fechas_evaluadas AS (
+
+            SELECT fecha
+            FROM operaciones_diarias
+
+            UNION
+
+            SELECT $2::date
+
+            UNION
+
+            SELECT $3::date
+
+        ),
+
+        saldos_acumulados AS (
+
+            SELECT
+                f.fecha,
+
+                s.saldo + SUM(
+                    COALESCE(o.neto, 0)
+                ) OVER (
+                    ORDER BY f.fecha
+                    ROWS BETWEEN UNBOUNDED PRECEDING
+                    AND CURRENT ROW
+                ) AS saldo
+
+            FROM fechas_evaluadas f
+
+            CROSS JOIN saldo_anterior s
+
+            LEFT JOIN operaciones_diarias o
+                ON o.fecha = f.fecha
+
+        )
+
+        SELECT
+            MIN(saldo) AS saldo_minimo
+        FROM saldos_acumulados`,
+
+        [
+            rutaId,
+            fechaDesde,
+            fechaHasta
+        ]
+    );
+
+    return result.rows[0].saldo_minimo;
+
+};
+
+
+
+
+
 module.exports = {
     crearMovimiento,
     listarMovimientos,
     calcularCaja,
     obtenerDevolucionPorCredito,
     registrarDevolucionCredito,
-    existeBaseInicial
+    existeBaseInicial,
+    obtenerSaldoMinimoDesdeFecha
 };  
