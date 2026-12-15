@@ -1,7 +1,13 @@
-const pool = require('../db/pool');
 
+const ejecutarTransaccion = async (
+    operacion,
+    poolInyectado
+) => {
 
-const ejecutarTransaccion = async (operacion) => {
+    // Utilizar el pool inyectado durante las pruebas.
+    // En producción, utilizar el pool real.
+    const pool = poolInyectado
+        ?? require('../db/pool');
 
     const client = await pool.connect();
 
@@ -31,15 +37,27 @@ const ejecutarTransaccion = async (operacion) => {
                 'Error al revertir la transacción:',
                 rollbackError
             );
+
         }
 
+        // Conservar el error original
         throw error;
 
     } finally {
 
-        client.release(errorRollback);
+        // Si falla el rollback, descartar la conexión
+        if (errorRollback) {
+
+            client.release(errorRollback);
+
+        } else {
+
+            client.release();
+
+        }
 
     }
+
 };
 
 

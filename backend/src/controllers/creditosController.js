@@ -18,6 +18,7 @@ const {
 
 const {
     calcularCuotas,
+    validarTasaInteres,
     PERIODICIDADES_VALIDAS
 } = require('../utils/calcularCuotas');
 
@@ -52,10 +53,10 @@ const crearCreditoController = async (req, res) => {
 
         // Validar campos obligatorios
         if (
-            !cliente_id ||
+            cliente_id == null ||
             monto == null ||
-            tasa_interes === undefined ||
-            !num_cuotas ||
+            tasa_interes == null ||
+            num_cuotas == null ||
             !periodicidad ||
             !fecha_desembolso
         ) {
@@ -64,24 +65,20 @@ const crearCreditoController = async (req, res) => {
             });
         }
 
-        // Normalizar datos
+        // Validar formato del ID del cliente
+        if (
+            !['number', 'string'].includes(
+                typeof cliente_id
+            ) ||
+            !/^\d+$/.test(String(cliente_id))
+        ) {
+            return res.status(400).json({
+                message: 'cliente_id debe ser un número válido'
+            });
+        }
+
         const clienteId = Number(cliente_id);
 
-        // Validar monto mediante BigInt
-        const montoCentavos = validarMontoPositivo(
-            monto
-        );
-
-        // Number únicamente para calcular las cuotas
-        const montoNum = Number(
-            aTexto(montoCentavos)
-        );
-
-        const tasa = Number(tasa_interes);
-
-        const numCuotas = Number(num_cuotas);
-
-        // Validar ID del cliente
         if (
             !Number.isInteger(clienteId) ||
             clienteId <= 0 ||
@@ -92,16 +89,35 @@ const crearCreditoController = async (req, res) => {
             });
         }
 
+        // Validar capital con BigInt
+        const montoCentavos =
+            validarMontoPositivo(monto);
+
+        // Normalizar capital como texto decimal
+        const montoNormalizado =
+            aTexto(montoCentavos);
+
         // Validar tasa de interés
+        const tasaCentavos =
+            validarTasaInteres(tasa_interes);
+
+        // Normalizar tasa como texto decimal
+        const tasaNormalizada =
+            aTexto(tasaCentavos);
+
+        // Validar formato de cantidad de cuotas
         if (
-            !Number.isFinite(tasa) ||
-            tasa < 0 ||
-            tasa > 100
+            !['number', 'string'].includes(
+                typeof num_cuotas
+            ) ||
+            !/^\d+$/.test(String(num_cuotas))
         ) {
             return res.status(400).json({
-                message: 'La tasa debe estar entre 0 y 100'
+                message: 'num_cuotas debe ser un entero entre 1 y 365'
             });
         }
+
+        const numCuotas = Number(num_cuotas);
 
         // Validar número de cuotas
         if (
@@ -151,26 +167,25 @@ const crearCreditoController = async (req, res) => {
 
         const rutaId = cliente.ruta_id;
 
-        // La validación de cierres y saldo disponible
-        // se realiza dentro de la transacción del modelo.
-
-        // Calcular cuotas
+        // Calcular cuotas con precisión monetaria
         const cuotas = calcularCuotas({
-            monto: montoNum,
-            tasaInteres: tasa,
+            monto: montoNormalizado,
+            tasaInteres: tasaNormalizada,
             numCuotas,
             periodicidad,
             fechaDesembolso: fecha_desembolso
         });
 
         // Crear crédito y cuotas
+        // Las protecciones financieras se mantienen
+        // dentro de la transacción del modelo
         const credito = await crearCredito(
             {
                 clienteId,
                 rutaId,
                 usuarioId: req.user.id,
-                monto,
-                tasaInteres: tasa,
+                monto: montoNormalizado,
+                tasaInteres: tasaNormalizada,
                 numCuotas,
                 periodicidad,
                 fechaDesembolso: fecha_desembolso

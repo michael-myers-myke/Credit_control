@@ -1,6 +1,10 @@
 
 const { ErrorNegocio } = require('../utils/errores');
 
+const {
+    ejecutarTransaccion
+} = require('../utils/transacciones');
+
 
 const TIPOS_CANCELACION = [
     'error_registro',
@@ -11,7 +15,7 @@ const TIPOS_CANCELACION = [
 // Factory del servicio de créditos
 const crearCreditosService = (dependencias) => {
 
-    // 1. Recibir las dependencias
+    // Recibir dependencias
     const {
         pool,
         hoyColombia,
@@ -27,7 +31,7 @@ const crearCreditosService = (dependencias) => {
     } = dependencias;
 
 
-    // 2. Validar los datos de anulación
+    // Validar datos de anulación
     const validarDatosAnulacion = ({
         creditoId,
         usuarioId,
@@ -35,14 +39,20 @@ const crearCreditosService = (dependencias) => {
         tipoCancelacion
     }) => {
 
-        if (!Number.isInteger(creditoId) || creditoId <= 0) {
+        if (
+            !Number.isInteger(creditoId) ||
+            creditoId <= 0
+        ) {
             throw new ErrorNegocio(
                 'El ID del crédito no es válido',
                 400
             );
         }
 
-        if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
+        if (
+            !Number.isInteger(usuarioId) ||
+            usuarioId <= 0
+        ) {
             throw new ErrorNegocio(
                 'Usuario no autorizado',
                 401
@@ -80,16 +90,17 @@ const crearCreditosService = (dependencias) => {
     };
 
 
-    // 3. Validar administrador
+    // Validar administrador
     const validarAdministrador = async (
         usuarioId,
         client
     ) => {
 
-        const usuario = await obtenerUsuarioParaActualizar(
-            usuarioId,
-            client
-        );
+        const usuario =
+            await obtenerUsuarioParaActualizar(
+                usuarioId,
+                client
+            );
 
         if (!usuario || !usuario.activo) {
             throw new ErrorNegocio(
@@ -110,7 +121,7 @@ const crearCreditosService = (dependencias) => {
     };
 
 
-    // 4. Bloquear ruta y crédito
+    // Bloquear ruta y crédito
     const bloquearRutaYCredito = async (
         creditoId,
         client
@@ -128,10 +139,11 @@ const crearCreditosService = (dependencias) => {
             );
         }
 
-        const ruta = await obtenerRutaParaActualizar(
-            contexto.ruta_id,
-            client
-        );
+        const ruta =
+            await obtenerRutaParaActualizar(
+                contexto.ruta_id,
+                client
+            );
 
         if (!ruta) {
             throw new ErrorNegocio(
@@ -147,10 +159,11 @@ const crearCreditosService = (dependencias) => {
             );
         }
 
-        const credito = await obtenerCreditoParaActualizar(
-            creditoId,
-            client
-        );
+        const credito =
+            await obtenerCreditoParaActualizar(
+                creditoId,
+                client
+            );
 
         if (!credito) {
             throw new ErrorNegocio(
@@ -166,12 +179,15 @@ const crearCreditosService = (dependencias) => {
             );
         }
 
-        return { ruta, credito };
+        return {
+            ruta,
+            credito
+        };
 
     };
 
 
-    // 5. Validar estado financiero
+    // Validar estado financiero
     const validarEstadoFinanciero = async (
         credito,
         client
@@ -196,10 +212,11 @@ const crearCreditosService = (dependencias) => {
             );
         }
 
-        const devolucion = await obtenerDevolucionPorCredito(
-            credito.id,
-            client
-        );
+        const devolucion =
+            await obtenerDevolucionPorCredito(
+                credito.id,
+                client
+            );
 
         if (devolucion) {
             throw new ErrorNegocio(
@@ -211,7 +228,7 @@ const crearCreditosService = (dependencias) => {
     };
 
 
-    // 6. Validar cierres contables
+    // Validar cierres contables
     const validarCierresAnulacion = async (
         credito,
         tipoCancelacion,
@@ -231,11 +248,12 @@ const crearCreditosService = (dependencias) => {
                 ? credito.fecha_desembolso
                 : fechaOperacion;
 
-        const existenCierres = await existenCierresDesdeFecha(
-            credito.ruta_id,
-            fechaAfectada,
-            client
-        );
+        const existenCierres =
+            await existenCierresDesdeFecha(
+                credito.ruta_id,
+                fechaAfectada,
+                client
+            );
 
         if (existenCierres) {
             throw new ErrorNegocio(
@@ -247,7 +265,7 @@ const crearCreditosService = (dependencias) => {
     };
 
 
-    // 7. Servicio de anulación
+    // Servicio de anulación
     const anularCreditoService = async ({
         creditoId,
         usuarioId,
@@ -255,24 +273,24 @@ const crearCreditosService = (dependencias) => {
         tipoCancelacion
     }) => {
 
-        const motivoNormalizado = validarDatosAnulacion({
-            creditoId,
-            usuarioId,
-            motivo,
-            tipoCancelacion
-        });
+        const motivoNormalizado =
+            validarDatosAnulacion({
+                creditoId,
+                usuarioId,
+                motivo,
+                tipoCancelacion
+            });
 
-        const client = await pool.connect();
-
-        try {
-
-            await client.query('BEGIN');
+        // Utilizar la transacción compartida
+        // con el pool recibido por inyección
+        return ejecutarTransaccion(async (client) => {
 
             // Bloquear y validar administrador
-            const usuario = await validarAdministrador(
-                usuarioId,
-                client
-            );
+            const usuario =
+                await validarAdministrador(
+                    usuarioId,
+                    client
+                );
 
             // Bloquear ruta y crédito
             const { ruta, credito } =
@@ -287,7 +305,6 @@ const crearCreditosService = (dependencias) => {
                 client
             );
 
-            // Obtener fecha de operación
             const fechaOperacion = hoyColombia();
 
             // Validar cierres afectados
@@ -299,15 +316,16 @@ const crearCreditosService = (dependencias) => {
             );
 
             // Actualizar crédito y auditoría
-            const creditoActualizado = await anularCredito(
-                {
-                    creditoId: credito.id,
-                    usuarioId: usuario.id,
-                    motivo: motivoNormalizado,
-                    tipoCancelacion
-                },
-                client
-            );
+            const creditoActualizado =
+                await anularCredito(
+                    {
+                        creditoId: credito.id,
+                        usuarioId: usuario.id,
+                        motivo: motivoNormalizado,
+                        tipoCancelacion
+                    },
+                    client
+                );
 
             if (!creditoActualizado) {
                 throw new ErrorNegocio(
@@ -318,21 +336,25 @@ const crearCreditosService = (dependencias) => {
 
             let devolucion = null;
 
-            // Registrar devolución cuando corresponda
-            if (tipoCancelacion === 'devolucion_completa') {
+            // Registrar devolución si corresponde
+            if (
+                tipoCancelacion ===
+                'devolucion_completa'
+            ) {
 
-                devolucion = await registrarDevolucionCredito(
-                    {
-                        creditoId: credito.id,
-                        rutaId: ruta.id,
-                        monto: credito.monto,
-                        usuarioId: usuario.id,
-                        fecha: fechaOperacion,
-                        descripcion:
-                            `Devolución completa del crédito #${credito.id}`
-                    },
-                    client
-                );
+                devolucion =
+                    await registrarDevolucionCredito(
+                        {
+                            creditoId: credito.id,
+                            rutaId: ruta.id,
+                            monto: credito.monto,
+                            usuarioId: usuario.id,
+                            fecha: fechaOperacion,
+                            descripcion:
+                                `Devolución completa del crédito #${credito.id}`
+                        },
+                        client
+                    );
 
                 if (!devolucion) {
                     throw new ErrorNegocio(
@@ -343,30 +365,16 @@ const crearCreditosService = (dependencias) => {
 
             }
 
-            // Confirmar transacción
-            await client.query('COMMIT');
-
             return {
                 credito: creditoActualizado,
                 devolucion
             };
 
-        } catch (error) {
-
-            await client.query('ROLLBACK');
-
-            throw error;
-
-        } finally {
-
-            client.release();
-
-        }
+        }, pool);
 
     };
 
 
-    // Retornar las funciones públicas del servicio
     return {
         anularCreditoService
     };
@@ -378,7 +386,7 @@ const crearCreditosService = (dependencias) => {
 let servicioReal;
 
 
-// Mantener compatibilidad con los controladores actuales
+// Mantener compatibilidad con controladores
 const anularCreditoService = async (datos) => {
 
     if (!servicioReal) {

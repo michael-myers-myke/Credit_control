@@ -1,112 +1,203 @@
+
 const {
-    crearCliente,
     listarClientes,
     listarClientesPorCobrador,
     obtenerClientePorId,
-    obtenerClientePorIdYCobrador } = require('../models/clientesModel');
+    obtenerClientePorIdYCobrador
+} = require('../models/clientesModel');
 
-const { listarRutasPorId } = require('../models/rutasModel');
+const {
+    crearClienteService
+} = require('../services/clientesService');
+
+const {
+    ErrorNegocio
+} = require('../utils/errores');
+
+const {
+    validarId
+} = require('../utils/contextoFinanciero');
 
 
+// Crear cliente
 const crearClienteController = async (req, res) => {
+
     try {
-        const { nombre, documento, telefono, ruta_id, direccion } = req.body;
 
-        if (!nombre || !documento || !ruta_id || !direccion) {
-            return res.status(400).json({ message: 'Datos incompletos obligatorios' });
-
-        }
-
-
-        const rutaId = Number(ruta_id);
-        const ciudadId = Number(direccion.ciudad_id);
-        if (!Number.isInteger(rutaId) || rutaId <= 0 ||
-            !Number.isInteger(ciudadId) || ciudadId <= 0) {
-            return res.status(400).json({ message: 'ruta_id y ciudad_id deben ser números válidos' });
-        }
-
-        const { latitud, longitud } = direccion;
-        if (latitud !== undefined && (Number(latitud) < -90 || Number(latitud) > 90)) {
-            return res.status(400).json({ message: 'La latitud debe estar entre -90 y 90' });
-        }
-        if (longitud !== undefined && (Number(longitud) < -180 || Number(longitud) > 180)) {
-            return res.status(400).json({ message: 'La longitud debe estar entre -180 y 180' });
-        }
-
-        const ruta = await listarRutasPorId(rutaId);
-
-        if (!ruta) {
-            return res.status(400).json({ msg: "Esta ruta no existe" });
-        }
-        if (req.user.rol === 'cobrador' && ruta.cobrador_id !== req.user.id) {
-            return res.status(403).json({ message: 'Esa ruta no te pertenece' });
-        }
-
-        const cliente = await crearCliente({
-            nombre,
-            documento,
-            telefono,
-            rutaId,
-            creadoPor: req.user.id,
-            direccion: { ...direccion, ciudad_id: ciudadId },
+        const cliente = await crearClienteService({
+            datos: req.body ?? {},
+            usuarioId: req.user.id
         });
 
         return res.status(201).json(cliente);
 
-
     } catch (error) {
+
+        // Errores de negocio
+        if (error instanceof ErrorNegocio) {
+
+            return res.status(error.status).json({
+                message: error.message
+            });
+
+        }
+
+        // Registro duplicado
         if (error.code === '23505') {
-            return res.status(409).json({ message: 'Ya existe un cliente con ese documento' });
+
+            return res.status(409).json({
+                message: 'Ya existe un cliente con ese documento o un registro relacionado duplicado'
+            });
+
         }
+
+        // Violación de llave foránea
         if (error.code === '23503') {
-            return res.status(400).json({ message: 'La ruta o la ciudad indicada no existe' });
+
+            return res.status(400).json({
+                message: 'La ruta o la ciudad indicada no existe'
+            });
+
         }
+
+        // Longitud de texto excedida
         if (error.code === '22001') {
-            return res.status(400).json({ message: 'Algún campo excede la longitud permitida' });
+
+            return res.status(400).json({
+                message: 'Algún campo excede la longitud permitida'
+            });
+
         }
+
+        // Número fuera de rango
         if (error.code === '22003') {
-            return res.status(400).json({ message: 'Algún número está fuera de rango' });
+
+            return res.status(400).json({
+                message: 'Algún número está fuera de rango'
+            });
+
         }
-        console.error('Error al crear cliente:', error);
-        return res.status(500).json({ message: 'Error interno del servidor' });
+
+        // Restricciones de datos
+        if (
+            error.code === '23514' ||
+            error.code === '23502' ||
+            error.code === '22P02'
+        ) {
+
+            return res.status(400).json({
+                message: 'Algún dato no cumple las restricciones del cliente'
+            });
+
+        }
+
+        // Conflictos concurrentes
+        if (
+            error.code === '40P01' ||
+            error.code === '40001'
+        ) {
+
+            return res.status(409).json({
+                message: 'Conflicto concurrente. Intenta nuevamente'
+            });
+
+        }
+
+        console.error(
+            'Error al crear cliente:',
+            error
+        );
+
+        return res.status(500).json({
+            message: 'Error interno del servidor'
+        });
+
     }
+
 };
 
 
-
+// Listar clientes según el rol
 const listarClientesController = async (req, res) => {
+
     try {
-        const clientes = req.user.rol === 'admin' ? await listarClientes() : await listarClientesPorCobrador(req.user.id);
+
+        const clientes = req.user.rol === 'admin'
+            ? await listarClientes()
+            : await listarClientesPorCobrador(
+                req.user.id
+            );
 
         return res.status(200).json(clientes);
+
     } catch (error) {
-        console.error('Error al listar clientes:', error);
-        return res.status(500).json({ message: 'Error interno del servidor' });
+
+        console.error(
+            'Error al listar clientes:',
+            error
+        );
+
+        return res.status(500).json({
+            message: 'Error interno del servidor'
+        });
+
     }
+
 };
 
 
-
+// Obtener cliente por ID
 const obtenerClienteController = async (req, res) => {
+
     try {
-        const id = Number(req.params.id);
-    
+
+        const idTexto = req.params.id;
+
+        const id = Number(idTexto);
+
+        if (
+            !/^\d+$/.test(idTexto) ||
+            !validarId(id)
+        ) {
+
+            return res.status(400).json({
+                message: 'El ID del cliente no es válido'
+            });
+
+        }
+
         const cliente = req.user.rol === 'admin'
             ? await obtenerClientePorId(id)
-            : await obtenerClientePorIdYCobrador(id, req.user.id);
+            : await obtenerClientePorIdYCobrador(
+                id,
+                req.user.id
+            );
 
-        // Para el cobrador, "no existe" y "es de otro" se ven igual: 404
+        // No revelar clientes de otras rutas
         if (!cliente) {
-            return res.status(404).json({ message: 'Cliente no encontrado' });
+
+            return res.status(404).json({
+                message: 'Cliente no encontrado'
+            });
+
         }
 
         return res.status(200).json(cliente);
-    } catch (error) {
-        console.error('Error al obtener cliente:', error);
-        return res.status(500).json({ message: 'Error interno del servidor' });
-    }
-};
 
+    } catch (error) {
+
+        console.error(
+            'Error al obtener cliente:',
+            error
+        );
+
+        return res.status(500).json({
+            message: 'Error interno del servidor'
+        });
+
+    }
+
+};
 
 
 module.exports = {

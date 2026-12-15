@@ -1,4 +1,3 @@
-const pool = require('../db/pool');
 
 const { ErrorNegocio } = require('../utils/errores');
 
@@ -27,13 +26,15 @@ const {
     listarFechasSinCierre
 } = require('../models/cierresModel');
 
+const {
+    ejecutarTransaccion
+} = require('../utils/transacciones');
 
-const { calcularCaja } = require('../models/cajaModel');
-
-const { aCentavos } = require('../utils/dinero');
+const {
+    obtenerSaldoCajaCentavos
+} = require('../utils/saldoCaja');
 
 const { hoyColombia } = require('../utils/fechas');
-
 
 
 // Validar identificadores
@@ -138,18 +139,18 @@ const validarCobrador = async (id, client) => {
 };
 
 
-// Validar que una ruta pueda desactivarse
-
+// Validar desactivación de una ruta
 const validarDesactivacionRuta = async (
     rutaId,
     client
 ) => {
 
-    // RF: No permitir créditos pendientes
-    const tienePendientes = await tieneCreditosPendientes(
-        rutaId,
-        client
-    );
+    // No permitir créditos pendientes
+    const tienePendientes =
+        await tieneCreditosPendientes(
+            rutaId,
+            client
+        );
 
     if (tienePendientes) {
         throw new ErrorNegocio(
@@ -158,11 +159,12 @@ const validarDesactivacionRuta = async (
         );
     }
 
-    // RF: Todas las fechas operativas deben estar cerradas
-    const fechasPendientes = await listarFechasSinCierre(
-        rutaId,
-        client
-    );
+    // Todas las fechas operativas deben estar cerradas
+    const fechasPendientes =
+        await listarFechasSinCierre(
+            rutaId,
+            client
+        );
 
     if (fechasPendientes.length > 0) {
         throw new ErrorNegocio(
@@ -172,17 +174,12 @@ const validarDesactivacionRuta = async (
     }
 
     // RF-04: El saldo de caja debe ser cero
-    const totales = await calcularCaja(
-        rutaId,
-        hoyColombia(),
-        client
-    );
-
     const saldoCentavos =
-        aCentavos(totales.movimientos)
-        + aCentavos(totales.cobrado_acum)
-        - aCentavos(totales.prestado_acum)
-        - aCentavos(totales.gastos_acum);
+        await obtenerSaldoCajaCentavos(
+            rutaId,
+            hoyColombia(),
+            client
+        );
 
     if (saldoCentavos !== 0n) {
         throw new ErrorNegocio(
@@ -194,25 +191,14 @@ const validarDesactivacionRuta = async (
 };
 
 
-
-
-const ejecutarTransaccion = async (operacion) => {
-
-    const client = await pool.connect();
+// Ejecutar transacción con errores específicos de rutas
+const ejecutarTransaccionRuta = async (operacion) => {
 
     try {
 
-        await client.query('BEGIN');
-
-        const resultado = await operacion(client);
-
-        await client.query('COMMIT');
-
-        return resultado;
+        return await ejecutarTransaccion(operacion);
 
     } catch (error) {
-
-        await client.query('ROLLBACK');
 
         // Nombre duplicado dentro de una ciudad
         if (
@@ -234,17 +220,25 @@ const ejecutarTransaccion = async (operacion) => {
             );
         }
 
+        // Conflictos concurrentes
+        if (
+            error.code === '40P01' ||
+            error.code === '40001'
+        ) {
+            throw new ErrorNegocio(
+                'Conflicto concurrente. Intenta nuevamente',
+                409
+            );
+        }
+
         throw error;
-
-    } finally {
-
-        client.release();
 
     }
 
 };
 
 
+// Crear ruta
 const crearRutaService = async (datos) => {
 
     const nombre = validarNombre(datos.nombre);
@@ -259,7 +253,7 @@ const crearRutaService = async (datos) => {
         'ID de cobrador'
     );
 
-    return ejecutarTransaccion(async (client) => {
+    return ejecutarTransaccionRuta(async (client) => {
 
         const ciudadExiste = await existeCiudad(
             ciudadId,
@@ -296,7 +290,7 @@ const crearRutaService = async (datos) => {
 };
 
 
-// Determinar el alcance de consulta
+// Determinar alcance de consulta
 const obtenerFiltroCobrador = (usuario) => {
 
     if (!usuario) {
@@ -325,22 +319,30 @@ const obtenerFiltroCobrador = (usuario) => {
 };
 
 
-// Listar rutas según el usuario autenticado
+// Listar rutas
 const listarRutasService = async (usuario) => {
 
-    const cobradorId = obtenerFiltroCobrador(usuario);
+    const cobradorId =
+        obtenerFiltroCobrador(usuario);
 
     return listarRutas(cobradorId);
 
 };
 
 
-// Consultar una ruta específica
-const listarRutaPorIdService = async (id, usuario) => {
+// Consultar ruta por ID
+const listarRutaPorIdService = async (
+    id,
+    usuario
+) => {
 
-    const rutaId = validarId(id, 'ID de ruta');
+    const rutaId = validarId(
+        id,
+        'ID de ruta'
+    );
 
-    const cobradorId = obtenerFiltroCobrador(usuario);
+    const cobradorId =
+        obtenerFiltroCobrador(usuario);
 
     const ruta = await listarRutasPorId(
         rutaId,
@@ -359,9 +361,16 @@ const listarRutaPorIdService = async (id, usuario) => {
 };
 
 
-const actualizarRutaService = async (id, datos) => {
+// Actualizar ruta
+const actualizarRutaService = async (
+    id,
+    datos
+) => {
 
-    const rutaId = validarId(id, 'ID de ruta');
+    const rutaId = validarId(
+        id,
+        'ID de ruta'
+    );
 
     // La ciudad no puede modificarse
     if (
@@ -396,19 +405,20 @@ const actualizarRutaService = async (id, datos) => {
         'ID de cobrador'
     );
 
-    return ejecutarTransaccion(async (client) => {
+    return ejecutarTransaccionRuta(async (client) => {
 
-        // Bloquear y validar el cobrador de destino
+        // Bloquear cobrador de destino
         await validarCobrador(
             cobradorId,
             client
         );
 
-        // Bloquear la ruta
-        const rutaActual = await obtenerRutaParaActualizar(
-            rutaId,
-            client
-        );
+        // Bloquear ruta
+        const rutaActual =
+            await obtenerRutaParaActualizar(
+                rutaId,
+                client
+            );
 
         if (!rutaActual) {
             throw new ErrorNegocio(
@@ -435,21 +445,37 @@ const actualizarRutaService = async (id, datos) => {
 };
 
 
+// Cambiar estado de ruta
+const cambiarEstadoRutaService = async (
+    id,
+    activa,
+    usuarioId
+) => {
 
-const cambiarEstadoRutaService = async (id, activa, usuarioId) => {
+    const rutaId = validarId(
+        id,
+        'ID de ruta'
+    );
 
-    const rutaId = validarId(id, 'ID de ruta');
+    if (
+        !Number.isInteger(usuarioId) ||
+        usuarioId <= 0 ||
+        usuarioId > 2147483647
+    ) {
+        throw new ErrorNegocio(
+            'Usuario no autorizado',
+            401
+        );
+    }
 
     if (typeof activa !== 'boolean') {
-
         throw new ErrorNegocio(
             'El estado debe ser un valor booleano',
             400
         );
-
     }
 
-    return ejecutarTransaccion(async (client) => {
+    return ejecutarTransaccionRuta(async (client) => {
 
         const rutaInicial = await listarRutasPorId(
             rutaId,
@@ -458,19 +484,20 @@ const cambiarEstadoRutaService = async (id, activa, usuarioId) => {
         );
 
         if (!rutaInicial) {
-
             throw new ErrorNegocio(
                 'Ruta no encontrada',
                 404
             );
-
         }
 
-
+        // Bloquear usuarios en orden ascendente
         const idsUsuarios = [
             ...new Set(
                 activa
-                    ? [usuarioId, rutaInicial.cobrador_id]
+                    ? [
+                        usuarioId,
+                        rutaInicial.cobrador_id
+                    ]
                     : [usuarioId]
             )
         ].sort((a, b) => a - b);
@@ -479,10 +506,11 @@ const cambiarEstadoRutaService = async (id, activa, usuarioId) => {
 
         for (const usuarioIdActual of idsUsuarios) {
 
-            const usuario = await obtenerUsuarioParaActualizar(
-                usuarioIdActual,
-                client
-            );
+            const usuario =
+                await obtenerUsuarioParaActualizar(
+                    usuarioIdActual,
+                    client
+                );
 
             usuariosBloqueados.set(
                 usuarioIdActual,
@@ -491,7 +519,8 @@ const cambiarEstadoRutaService = async (id, activa, usuarioId) => {
 
         }
 
-        const administrador = usuariosBloqueados.get(usuarioId);
+        const administrador =
+            usuariosBloqueados.get(usuarioId);
 
         if (!administrador || !administrador.activo) {
             throw new ErrorNegocio(
@@ -507,7 +536,7 @@ const cambiarEstadoRutaService = async (id, activa, usuarioId) => {
             );
         }
 
-        // Validar cobrador cuando se activa una ruta
+        // Validar cobrador al activar
         if (activa) {
 
             await validarCobrador(
@@ -517,36 +546,37 @@ const cambiarEstadoRutaService = async (id, activa, usuarioId) => {
 
         }
 
-        // Bloquear la ruta
-        const rutaActual = await obtenerRutaParaActualizar(
-            rutaId,
-            client
-        );
+        // Bloquear ruta
+        const rutaActual =
+            await obtenerRutaParaActualizar(
+                rutaId,
+                client
+            );
 
         if (!rutaActual) {
-
             throw new ErrorNegocio(
                 'Ruta no encontrada',
                 404
             );
-
         }
 
         // Detectar reasignaciones concurrentes
         if (
             activa &&
-            rutaInicial.cobrador_id !== rutaActual.cobrador_id
+            rutaInicial.cobrador_id !==
+            rutaActual.cobrador_id
         ) {
-
             throw new ErrorNegocio(
                 'La asignación de la ruta cambió. Intenta nuevamente',
                 409
             );
-
         }
 
-        // NUEVO: proteger la desactivación
-        if (rutaActual.activa && activa === false) {
+        // Proteger desactivación
+        if (
+            rutaActual.activa &&
+            activa === false
+        ) {
 
             await validarDesactivacionRuta(
                 rutaId,

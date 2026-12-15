@@ -30,8 +30,12 @@ const {
     hoyColombia
 } = require('../utils/fechas');
 
+const {
+    ejecutarTransaccion
+} = require('../utils/transacciones');
 
-// Validar y bloquear el contexto del crédito
+
+// Validar y bloquear contexto del crédito
 const validarRutaParaCredito = async (
     datos,
     client
@@ -43,11 +47,12 @@ const validarRutaParaCredito = async (
         clienteId
     } = datos;
 
-    // Bloquear y comprobar el usuario
-    const usuario = await obtenerUsuarioParaActualizar(
-        usuarioId,
-        client
-    );
+    // Bloquear usuario
+    const usuario =
+        await obtenerUsuarioParaActualizar(
+            usuarioId,
+            client
+        );
 
     if (!usuario || !usuario.activo) {
         throw new ErrorNegocio(
@@ -63,7 +68,7 @@ const validarRutaParaCredito = async (
         );
     }
 
-    // Bloquear la ruta
+    // Bloquear ruta
     const ruta = await obtenerRutaParaActualizar(
         rutaId,
         client
@@ -76,7 +81,7 @@ const validarRutaParaCredito = async (
         );
     }
 
-    // Verificar la asignación actual
+    // Verificar asignación actual
     if (
         usuario.rol === 'cobrador' &&
         ruta.cobrador_id !== usuario.id
@@ -87,7 +92,6 @@ const validarRutaParaCredito = async (
         );
     }
 
-    // Verificar el estado actual
     if (!ruta.activa) {
         throw new ErrorNegocio(
             'No puedes registrar créditos en una ruta inactiva',
@@ -95,7 +99,7 @@ const validarRutaParaCredito = async (
         );
     }
 
-    // Verificar que el cliente continúa en la ruta
+    // Bloquear cliente
     const result = await client.query(
         `SELECT id, ruta_id
          FROM clientes
@@ -137,16 +141,14 @@ const crearCredito = async (datos, cuotas) => {
         fechaDesembolso
     } = datos;
 
-    const client = await pool.connect();
+    return ejecutarTransaccion(async (client) => {
 
-    try {
+        // Validar y bloquear registros
+        await validarRutaParaCredito(
+            datos,
+            client
+        );
 
-        await client.query('BEGIN');
-
-        // Validar y bloquear los registros
-        await validarRutaParaCredito(datos, client);
-
-        // Obtener fecha actual de Colombia
         const fechaOperacion = hoyColombia();
 
         // Validar fecha de desembolso
@@ -180,13 +182,11 @@ const crearCredito = async (datos, cuotas) => {
             );
         }
 
-        // Validar monto con precisión monetaria
-        const montoCentavos = validarMontoPositivo(
-            monto
-        );
+        // Validar monto
+        const montoCentavos =
+            validarMontoPositivo(monto);
 
-        // RF-05: Obtener el menor saldo diario
-        // de todas las fechas afectadas
+        // RF-05: Obtener saldo mínimo histórico
         const saldoMinimo =
             await obtenerSaldoMinimoDesdeFecha(
                 rutaId,
@@ -198,7 +198,6 @@ const crearCredito = async (datos, cuotas) => {
         const saldoMinimoCentavos =
             aCentavos(saldoMinimo);
 
-        // Impedir desembolsos que generen saldo negativo
         if (montoCentavos > saldoMinimoCentavos) {
             throw new ErrorNegocio(
                 'Saldo insuficiente para realizar el desembolso en las fechas afectadas',
@@ -252,9 +251,16 @@ const crearCredito = async (datos, cuotas) => {
 
         const credito = creditoResult.rows[0];
 
+        if (!credito) {
+            throw new ErrorNegocio(
+                'No fue posible registrar el crédito',
+                409
+            );
+        }
+
         const cuotasGuardadas = [];
 
-        // Registrar cuotas del crédito
+        // Registrar cuotas
         for (const cuota of cuotas) {
 
             const cuotaResult = await client.query(
@@ -278,31 +284,26 @@ const crearCredito = async (datos, cuotas) => {
                 ]
             );
 
-            cuotasGuardadas.push(
-                cuotaResult.rows[0]
-            );
+            const cuotaGuardada =
+                cuotaResult.rows[0];
+
+            if (!cuotaGuardada) {
+                throw new ErrorNegocio(
+                    'No fue posible registrar una cuota',
+                    409
+                );
+            }
+
+            cuotasGuardadas.push(cuotaGuardada);
 
         }
-
-        // Confirmar transacción
-        await client.query('COMMIT');
 
         return {
             ...credito,
             cuotas: cuotasGuardadas
         };
 
-    } catch (error) {
-
-        await client.query('ROLLBACK');
-
-        throw error;
-
-    } finally {
-
-        client.release();
-
-    }
+    });
 
 };
 
@@ -373,7 +374,7 @@ const listarCreditosPorCobrador = async (
 };
 
 
-// ADMIN: obtener un crédito por ID
+// ADMIN: obtener crédito por ID
 const obtenerCreditoPorId = async (id) => {
 
     const result = await pool.query(
@@ -404,7 +405,7 @@ const obtenerCreditoPorId = async (id) => {
 };
 
 
-// COBRADOR: obtener crédito de una de sus rutas
+// COBRADOR: obtener crédito de sus rutas
 const obtenerCreditoPorIdYCobrador = async (
     id,
     cobradorId
@@ -441,7 +442,7 @@ const obtenerCreditoPorIdYCobrador = async (
 };
 
 
-// Listar cuotas de un crédito
+// Listar cuotas
 const listarCuotasPorCredito = async (
     creditoId
 ) => {
@@ -464,7 +465,7 @@ const listarCuotasPorCredito = async (
 };
 
 
-// Verificar si una ruta tiene créditos pendientes
+// Verificar créditos pendientes de una ruta
 const tieneCreditosPendientes = async (
     rutaId,
     client = pool
@@ -485,7 +486,7 @@ const tieneCreditosPendientes = async (
 };
 
 
-// Obtener la ruta histórica de un crédito
+// Obtener ruta histórica del crédito
 const obtenerRutaDeCredito = async (
     creditoId,
     client = pool
@@ -503,7 +504,7 @@ const obtenerRutaDeCredito = async (
 };
 
 
-// Obtener y bloquear un crédito
+// Obtener y bloquear crédito
 const obtenerCreditoParaActualizar = async (
     creditoId,
     client
@@ -536,7 +537,7 @@ const obtenerCreditoParaActualizar = async (
 };
 
 
-// Verificar si un crédito tiene pagos asociados
+// Verificar pagos asociados
 const tienePagosAsociados = async (
     creditoId,
     client = pool
@@ -558,7 +559,7 @@ const tienePagosAsociados = async (
 };
 
 
-// Anular crédito conservando su historial
+// Anular crédito conservando historial
 const anularCredito = async (
     {
         creditoId,

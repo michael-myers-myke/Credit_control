@@ -135,6 +135,8 @@ const cerrarDiaService = async ({
 
 
 // Reabrir día
+
+// Reabrir día
 const reabrirDiaService = async ({
     rutaId,
     usuarioId,
@@ -167,8 +169,7 @@ const reabrirDiaService = async ({
             );
         }
 
-        // Aquí integraremos la regla RF-03
-
+        // RF-03: Proteger cierres posteriores
         const tieneCierresPosteriores =
             await existenCierresPosteriores(
                 ruta.id,
@@ -183,9 +184,29 @@ const reabrirDiaService = async ({
             );
         }
 
+        // Actualizar el cierre en PostgreSQL
+        const cierre = await reabrirCierre(
+            {
+                rutaId: ruta.id,
+                fecha: fechaOperacion,
+                reabiertoPor: usuario.id
+            },
+            client
+        );
+
+        if (!cierre) {
+            throw new ErrorNegocio(
+                'No fue posible reabrir el cierre',
+                409
+            );
+        }
+
+        return cierre;
+
     });
 
 };
+
 
 
 module.exports = {
