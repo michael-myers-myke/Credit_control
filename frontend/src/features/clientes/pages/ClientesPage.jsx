@@ -1,16 +1,450 @@
 
-import { Users } from 'lucide-react'
+import { useState } from 'react'
 
-import { ModulePlaceholder } from
-  '../../../components/common/ModulePlaceholder'
+import { Plus } from 'lucide-react'
+
+import { useAuth } from '../../../hooks/useAuth'
+
+import {
+    Button,
+    Pagination
+} from '../../../components/ui'
+
+import { PageHeader } from
+    '../../../components/common/PageHeader'
+
+import { ErrorState } from
+    '../../../components/common/ErrorState'
+
+import { usePagination } from
+    '../../../hooks/usePagination'
+
+import { ClientesStats } from
+    '../components/ClientesStats'
+
+import { ClientesFilters } from
+    '../components/ClientesFilters'
+
+import { ClientesTable } from
+    '../components/ClientesTable'
+
+import { ClienteFormModal } from
+    '../components/ClienteFormModal'
+
+import { ClienteDetalleModal } from
+    '../components/ClienteDetalleModal'
+
+import { useClientes } from
+    '../hooks/useClientes'
+
+import { useClientesFilters } from
+    '../hooks/useClientesFilters'
+
 
 export const ClientesPage = () => {
 
-  return (
-    <ModulePlaceholder
-      title="Clientes"
-      description="Administra la información de tus clientes."
-      icon={Users}
-    />
-  )
+    // 1. Obtener usuario autenticado
+    const { usuario } = useAuth()
+
+    const canManage =
+        usuario?.rol === 'admin' ||
+        usuario?.rol === 'cobrador'
+
+
+    // 2. Obtener clientes desde el backend
+    const {
+
+        data: clientes = [],
+        isPending,
+        isError,
+        error,
+        refetch,
+        isFetching
+
+    } = useClientes()
+
+
+    // 3. Administrar filtros
+    const {
+
+        search,
+        setSearch,
+
+        route,
+        setRoute,
+
+        status,
+        setStatus,
+
+        routeOptions,
+        filteredClientes,
+
+        clearFilters
+
+    } = useClientesFilters(clientes)
+
+
+    // 4. Administrar paginación
+    const {
+
+        currentPage,
+        totalPages,
+        totalItems,
+        pageSize,
+        paginatedData,
+        goToPage,
+        resetPage
+
+    } = usePagination(filteredClientes, 10)
+
+
+    // 5. Modal de creación y edición
+    const [isModalOpen, setIsModalOpen] =
+        useState(false)
+
+    const [clienteSeleccionado, setClienteSeleccionado] =
+        useState(null)
+
+
+    // 6. Modal de detalle
+    const [clienteDetalleId, setClienteDetalleId] =
+        useState(null)
+
+
+    // Verificar filtros activos
+    const hasFilters =
+
+        search.trim() !== '' ||
+        route !== 'all' ||
+        status !== 'all'
+
+
+    // 7. Funciones para modificar filtros
+    const handleSearchChange = value => {
+
+        setSearch(value)
+
+        resetPage()
+
+    }
+
+
+    const handleRouteChange = value => {
+
+        setRoute(value)
+
+        resetPage()
+
+    }
+
+
+    const handleStatusChange = value => {
+
+        setStatus(value)
+
+        resetPage()
+
+    }
+
+
+    const handleClearFilters = () => {
+
+        clearFilters()
+
+        resetPage()
+
+    }
+
+
+    // 8. Abrir modal para crear cliente
+    const handleCrearCliente = () => {
+
+        if (!canManage) return
+
+        setClienteDetalleId(null)
+
+        setClienteSeleccionado(null)
+
+        setIsModalOpen(true)
+
+    }
+
+
+    // 9. Abrir modal para editar cliente
+    const handleEditarCliente = cliente => {
+
+        if (!canManage) return
+
+        if (!cliente || cliente.ruta_activa !== true) {
+
+            return
+
+        }
+
+        setClienteDetalleId(null)
+
+        setClienteSeleccionado(cliente)
+
+        setIsModalOpen(true)
+
+    }
+
+
+    // 10. Cerrar formulario
+    const handleCerrarModal = () => {
+
+        setIsModalOpen(false)
+
+        setClienteSeleccionado(null)
+
+    }
+
+
+    // 11. Abrir modal de detalle
+    const handleVerCliente = cliente => {
+
+        if (!canManage) return
+
+        if (
+
+            !Number.isInteger(cliente?.id) ||
+
+            cliente.id <= 0 ||
+
+            cliente.id > 2147483647
+
+        ) {
+
+            return
+
+        }
+
+        if (isModalOpen) return
+
+        setClienteDetalleId(cliente.id)
+
+    }
+
+
+    // 12. Cerrar modal de detalle
+    const handleCerrarDetalle = () => {
+
+        setClienteDetalleId(null)
+
+    }
+
+
+    return (
+
+        <div className="space-y-6">
+
+            {/* Encabezado de página */}
+
+            <PageHeader
+
+                title="Clientes"
+
+                description={
+
+                    usuario?.rol === 'admin'
+
+                        ? 'Administra los clientes y sus datos de contacto.'
+
+                        : 'Gestiona los clientes de tus rutas asignadas.'
+
+                }
+
+                actions={
+
+                    canManage && (
+
+                        <Button onClick={handleCrearCliente}>
+
+                            <Plus size={18} />
+
+                            Nuevo cliente
+
+                        </Button>
+
+                    )
+
+                }
+
+            />
+
+
+            {/* Manejo de errores */}
+
+            {isError ? (
+
+                <ErrorState
+
+                    title="Error al cargar los clientes"
+
+                    description={
+
+                        error?.response?.status === 403
+
+                            ? 'No tienes permisos para consultar los clientes.'
+
+                            : 'No fue posible consultar los clientes.'
+
+                    }
+
+                    onRetry={() => refetch()}
+
+                    isRetrying={isFetching}
+
+                />
+
+            ) : (
+
+                <>
+
+                    {/* Estadísticas y filtros */}
+
+                    {!isPending && (
+
+                        <>
+
+                            <ClientesStats
+                                clientes={clientes}
+                            />
+
+                            <ClientesFilters
+
+                                search={search}
+
+                                onSearchChange={
+                                    handleSearchChange
+                                }
+
+                                route={route}
+
+                                onRouteChange={
+                                    handleRouteChange
+                                }
+
+                                routeOptions={routeOptions}
+
+                                status={status}
+
+                                onStatusChange={
+                                    handleStatusChange
+                                }
+
+                                onClear={
+                                    handleClearFilters
+                                }
+
+                            />
+
+                        </>
+
+                    )}
+
+
+                    {/* Tabla de clientes */}
+
+                    <ClientesTable
+
+                        clientes={paginatedData}
+
+                        isLoading={isPending}
+
+                        hasFilters={hasFilters}
+
+                        canManage={canManage}
+
+                        onEdit={
+
+                            canManage
+
+                                ? handleEditarCliente
+
+                                : undefined
+
+                        }
+
+                        onView={
+
+                            canManage
+
+                                ? handleVerCliente
+
+                                : undefined
+
+                        }
+
+                    />
+
+
+                    {/* Paginación */}
+
+                    {!isPending && (
+
+                        <Pagination
+
+                            currentPage={currentPage}
+
+                            totalPages={totalPages}
+
+                            totalItems={totalItems}
+
+                            pageSize={pageSize}
+
+                            onPageChange={goToPage}
+
+                        />
+
+                    )}
+
+                </>
+
+            )}
+
+
+            {/* Modal de creación y edición */}
+
+            {canManage && isModalOpen && (
+
+                <ClienteFormModal
+
+                    key={
+                        clienteSeleccionado?.id ?? 'create'
+                    }
+
+                    isOpen={isModalOpen}
+
+                    onClose={handleCerrarModal}
+
+                    cliente={clienteSeleccionado}
+
+                />
+
+            )}
+
+
+            {/* Modal de detalle */}
+
+            {canManage && clienteDetalleId !== null && (
+
+                <ClienteDetalleModal
+
+                    key={clienteDetalleId}
+
+                    isOpen={true}
+
+                    onClose={handleCerrarDetalle}
+
+                    clienteId={clienteDetalleId}
+
+                />
+
+            )}
+
+        </div>
+
+    )
+
 }
