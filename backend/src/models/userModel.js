@@ -40,12 +40,12 @@ const obtenerUsuarioPorId = async (id) => {
 
 
 //Funcion del modelo (actualizar Usuario por Id)
-const actualizarUsuario = async (id, nombre, email, rol) => {
+const actualizarUsuario = async (id, nombre, email, rol, client = pool) => {
     const response = await pool.query(
         `UPDATE usuarios
          SET nombre = $1, email = $2, rol = $3
          WHERE id = $4
-         RETURNING id, nombre, email, rol`,
+         RETURNING id, nombre, email, rol, activo, creado_en`,
         [nombre, email, rol, id]
     );
     return response.rows[0];
@@ -65,9 +65,9 @@ const buscarUsuarioPorEmail = async (email) => {
 
 
 // Funcion del modelo (Cambiar estado del usuario)
-const cambiarEstadoUsuario = async (id, activo) => {
+const cambiarEstadoUsuario = async (id, activo, client = pool) => {
 
-    const response = await pool.query(
+    const response = await client.query(
         `UPDATE usuarios
          SET activo = $1
          WHERE id = $2
@@ -80,6 +80,21 @@ const cambiarEstadoUsuario = async (id, activo) => {
 
 
 
+// Obtener y bloquear un usuario durante una transacción
+const obtenerUsuarioParaActualizar = async (id, client) => {
+
+    const response = await client.query(
+        `SELECT id, nombre, rol, activo
+         FROM usuarios
+         WHERE id = $1
+         FOR UPDATE`,
+        [id]
+    );
+
+    return response.rows[0];
+
+};
+
 
 
 module.exports = {
@@ -88,6 +103,7 @@ module.exports = {
     obtenerUsuarioPorId,
     actualizarUsuario,
     buscarUsuarioPorEmail,
-    cambiarEstadoUsuario
+    cambiarEstadoUsuario,
+    obtenerUsuarioParaActualizar
    
 }

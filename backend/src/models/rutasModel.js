@@ -2,51 +2,200 @@
 const pool = require('../db/pool');
 
 
+// Consulta base reutilizable
+const SELECT_RUTAS = `
+    SELECT
+        r.id,
+        r.nombre,
+        r.id_ciudad,
+        c.nombre AS ciudad,
+        c.pais,
+        r.cobrador_id,
+        u.nombre AS cobrador,
+        r.activa,
+        r.creado_en
+    FROM rutas r
+    INNER JOIN ciudades c
+        ON r.id_ciudad = c.id
+    INNER JOIN usuarios u
+        ON r.cobrador_id = u.id
+`;
 
-//Funcion para crear las rutas (Cobros)
-const crearRuta = async (nombre, id_ciudad, cobrador_id) => {
-    const response = await pool.query(
-        "INSERT INTO rutas (nombre, id_ciudad, cobrador_id) VALUES ($1, $2, $3) RETURNING *",
+
+// Crear una ruta
+const crearRuta = async (
+    nombre,
+    id_ciudad,
+    cobrador_id,
+    client = pool
+) => {
+
+    const response = await client.query(
+        `INSERT INTO rutas (
+            nombre,
+            id_ciudad,
+            cobrador_id
+        )
+        VALUES ($1, $2, $3)
+        RETURNING *`,
         [nombre, id_ciudad, cobrador_id]
     );
+
     return response.rows[0];
+
 };
 
 
-//Funcion para listar todas las rutas (Cobros)
-const listarRutas = async () => {
-    const response = await pool.query(
-        "SELECT * FROM rutas ORDER BY id"
-    )
+// Listar rutas
+const listarRutas = async (
+    cobradorId = null,
+    client = pool
+) => {
+
+    const params = [];
+
+    let query = SELECT_RUTAS;
+
+    if (cobradorId !== null) {
+
+        params.push(cobradorId);
+
+        query += ' WHERE r.cobrador_id = $1';
+
+    }
+
+    query += ' ORDER BY r.id';
+
+    const response = await client.query(
+        query,
+        params
+    );
+
     return response.rows;
+
 };
 
 
-//Funcion para listar las rutas por id (Cobros)
-const listarRutasPorId = async (id) => {
-    const response = await pool.query(
-        "SELECT * from rutas WHERE id = $1",
+// Consultar una ruta por ID
+const listarRutasPorId = async (
+    id,
+    cobradorId = null,
+    client = pool
+) => {
+
+    const params = [id];
+
+    let query = `
+        ${SELECT_RUTAS}
+        WHERE r.id = $1
+    `;
+
+    if (cobradorId !== null) {
+
+        params.push(cobradorId);
+
+        query += ' AND r.cobrador_id = $2';
+
+    }
+
+    const response = await client.query(
+        query,
+        params
+    );
+
+    return response.rows[0];
+
+};
+
+
+// Actualizar nombre y cobrador
+const actualizarRuta = async (
+    id,
+    nombre,
+    cobrador_id,
+    client = pool
+) => {
+
+    const response = await client.query(
+        `UPDATE rutas
+         SET nombre = $1,
+             cobrador_id = $2
+         WHERE id = $3
+         RETURNING *`,
+        [nombre, cobrador_id, id]
+    );
+
+    return response.rows[0];
+
+};
+
+
+// Activar o desactivar una ruta
+const cambiarEstadoRuta = async (
+    id,
+    activa,
+    client = pool
+) => {
+
+    const response = await client.query(
+        `UPDATE rutas
+         SET activa = $1
+         WHERE id = $2
+         RETURNING *`,
+        [activa, id]
+    );
+
+    return response.rows[0];
+
+};
+
+
+// Verificar rutas activas de un cobrador
+const tieneRutasActivas = async (
+    cobradorId,
+    client = pool
+) => {
+
+    const response = await client.query(
+        `SELECT EXISTS (
+            SELECT 1
+            FROM rutas
+            WHERE cobrador_id = $1
+              AND activa = TRUE
+        ) AS tiene_rutas_activas`,
+        [cobradorId]
+    );
+
+    return response.rows[0].tiene_rutas_activas;
+
+};
+
+
+// Obtener y bloquear una ruta durante una transacción
+const obtenerRutaParaActualizar = async (
+    id,
+    client
+) => {
+
+    const response = await client.query(
+        `SELECT *
+         FROM rutas
+         WHERE id = $1
+         FOR UPDATE`,
         [id]
     );
 
     return response.rows[0];
+
 };
-
-//Funcion para actualizar las rutas por id (Cobros)
-const actualizarRuta = async (id, nombre) => {
-    const response = await pool.query(
-        "UPDATE rutas SET nombre = $1 WHERE id = $2 RETURNING *",
-        [nombre, id]
-    );
-
-    return response.rows[0];
-};
-
 
 
 module.exports = {
     crearRuta,
     listarRutas,
     listarRutasPorId,
-    actualizarRuta
-}
+    actualizarRuta,
+    cambiarEstadoRuta,
+    tieneRutasActivas,
+    obtenerRutaParaActualizar
+};

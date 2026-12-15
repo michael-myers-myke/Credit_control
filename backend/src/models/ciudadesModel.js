@@ -43,13 +43,29 @@ const actualizarCiudad = async (id, nombre, pais) => {
     return response.rows[0];
 };
 
+// Verificar si una ciudad existe
+const existeCiudad = async (id, client = pool) => {
+
+    const response = await client.query(
+        `SELECT EXISTS (
+            SELECT 1
+            FROM ciudades
+            WHERE id = $1
+        ) AS existe`,
+        [id]
+    );
+
+    return response.rows[0].existe;
+
+};
 
 
 module.exports = {
     crearCiudad,
     listarCiudades,
     listarCiudadesPorId,
-    actualizarCiudad
+    actualizarCiudad,
+    existeCiudad
 }
 
 

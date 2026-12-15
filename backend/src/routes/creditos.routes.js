@@ -16,6 +16,10 @@ router.use(verificarToken);
 router.post('/', permitirRoles('admin', 'cobrador'), crearCreditoController);
 router.get('/', permitirRoles('admin', 'cobrador'), listarCreditosController);
 router.get('/:id', permitirRoles('admin', 'cobrador'), obtenerCreditoController);
-router.patch('/:id/anular', permitirRoles('admin', 'cobrador'), anularCreditoController);
+router.patch(
+    '/:id/anular',
+    permitirRoles('admin'),
+    anularCreditoController
+);
 
 module.exports = router;
