@@ -2,7 +2,12 @@
 const { ErrorNegocio } = require('../utils/errores');
 
 const {
-    crearCliente
+    crearCliente,
+    obtenerContextoCliente,
+    obtenerClienteParaActualizar,
+    obtenerDireccionPrincipalParaActualizar,
+    actualizarCliente,
+    actualizarDireccionPrincipal
 } = require('../models/clientesModel');
 
 const {
@@ -13,6 +18,49 @@ const {
     bloquearUsuarioYRuta,
     validarId
 } = require('../utils/contextoFinanciero');
+
+
+// Roles autorizados
+const ROLES_PERMITIDOS = ['admin', 'cobrador'];
+
+
+// Validar objetos
+const validarObjeto = (valor, campo) => {
+
+    if (
+        !valor ||
+        typeof valor !== 'object' ||
+        Array.isArray(valor)
+    ) {
+        throw new ErrorNegocio(
+            `${campo} debe ser un objeto válido`,
+            400
+        );
+    }
+
+};
+
+
+// Validar campos permitidos
+const validarCamposPermitidos = (
+    datos,
+    camposPermitidos
+) => {
+
+    for (const campo of Object.keys(datos)) {
+
+        if (!camposPermitidos.includes(campo)) {
+
+            throw new ErrorNegocio(
+                `El campo ${campo} no está permitido`,
+                400
+            );
+
+        }
+
+    }
+
+};
 
 
 // Normalizar identificadores
@@ -42,10 +90,28 @@ const normalizarId = (valor, campo) => {
 };
 
 
+// Validar longitud máxima
+const validarLongitud = (
+    valor,
+    campo,
+    maximo
+) => {
+
+    if ([...valor].length > maximo) {
+        throw new ErrorNegocio(
+            `${campo} no puede superar ${maximo} caracteres`,
+            400
+        );
+    }
+
+};
+
+
 // Validar textos obligatorios
 const validarTextoObligatorio = (
     valor,
-    campo
+    campo,
+    maximo
 ) => {
 
     if (
@@ -58,7 +124,11 @@ const validarTextoObligatorio = (
         );
     }
 
-    return valor.trim();
+    const texto = valor.trim();
+
+    validarLongitud(texto, campo, maximo);
+
+    return texto;
 
 };
 
@@ -66,7 +136,8 @@ const validarTextoObligatorio = (
 // Normalizar textos opcionales
 const normalizarTextoOpcional = (
     valor,
-    campo
+    campo,
+    maximo
 ) => {
 
     if (valor == null) {
@@ -80,7 +151,11 @@ const normalizarTextoOpcional = (
         );
     }
 
-    return valor.trim() || null;
+    const texto = valor.trim();
+
+    validarLongitud(texto, campo, maximo);
+
+    return texto || null;
 
 };
 
@@ -125,75 +200,51 @@ const normalizarCoordenada = (
 };
 
 
-// Crear cliente de forma transaccional
-const crearClienteService = async ({
-    datos,
-    usuarioId
-}) => {
+// Normalizar información personal
+const normalizarDatosCliente = (datos) => {
 
-    const {
-        nombre,
-        documento,
-        telefono,
-        ruta_id,
-        direccion
-    } = datos ?? {};
+    return {
 
-    // Validar objeto dirección
-    if (
-        !direccion ||
-        typeof direccion !== 'object' ||
-        Array.isArray(direccion)
-    ) {
-        throw new ErrorNegocio(
-            'La dirección del cliente es obligatoria',
-            400
-        );
-    }
+        nombre: validarTextoObligatorio(
+            datos.nombre,
+            'El nombre',
+            100
+        ),
 
-    // Validar identificadores
-    const rutaId = normalizarId(
-        ruta_id,
-        'ruta_id'
-    );
+        documento: validarTextoObligatorio(
+            datos.documento,
+            'El documento',
+            20
+        ),
 
-    const ciudadId = normalizarId(
-        direccion.ciudad_id,
-        'ciudad_id'
-    );
+        telefono: normalizarTextoOpcional(
+            datos.telefono,
+            'El teléfono',
+            20
+        )
 
-    // Normalizar datos del cliente
-    const nombreNormalizado =
-        validarTextoObligatorio(
-            nombre,
-            'El nombre'
-        );
+    };
 
-    const documentoNormalizado =
-        validarTextoObligatorio(
-            documento,
-            'El documento'
-        );
+};
 
-    const telefonoNormalizado =
-        normalizarTextoOpcional(
-            telefono,
-            'El teléfono'
-        );
 
-    // Normalizar dirección
-    const direccionNormalizada = {
+// Normalizar dirección
+const normalizarDireccion = (direccion) => {
 
-        ciudad_id: ciudadId,
+    validarObjeto(direccion, 'La dirección');
+
+    return {
 
         direccion: validarTextoObligatorio(
             direccion.direccion,
-            'La dirección'
+            'La dirección',
+            200
         ),
 
         referencia: normalizarTextoOpcional(
             direccion.referencia,
-            'La referencia'
+            'La referencia',
+            200
         ),
 
         latitud: normalizarCoordenada(
@@ -212,37 +263,230 @@ const crearClienteService = async ({
 
     };
 
-    // Iniciar transacción
+};
+
+
+// Crear cliente de forma transaccional
+const crearClienteService = async ({
+    datos,
+    usuarioId
+}) => {
+
+    validarObjeto(datos, 'Los datos del cliente');
+
+    validarCamposPermitidos(datos, [
+        'nombre',
+        'documento',
+        'telefono',
+        'ruta_id',
+        'direccion'
+    ]);
+
+    validarObjeto(datos.direccion, 'La dirección');
+
+    validarCamposPermitidos(datos.direccion, [
+        'ciudad_id',
+        'direccion',
+        'referencia',
+        'latitud',
+        'longitud'
+    ]);
+
+    const rutaId = normalizarId(
+        datos.ruta_id,
+        'ruta_id'
+    );
+
+    // Mantener compatibilidad con peticiones anteriores
+    const ciudadSolicitada =
+        Object.hasOwn(datos.direccion, 'ciudad_id')
+            ? normalizarId(
+                datos.direccion.ciudad_id,
+                'ciudad_id'
+            )
+            : null;
+
+    const clienteNormalizado =
+        normalizarDatosCliente(datos);
+
+    const direccionNormalizada =
+        normalizarDireccion(datos.direccion);
+
     return ejecutarTransaccion(async (client) => {
 
         // Bloquear usuario y ruta
-        // Validar permisos y estado actual
         const { usuario, ruta } =
             await bloquearUsuarioYRuta({
                 usuarioId,
                 rutaId,
-                rolesPermitidos: [
-                    'admin',
-                    'cobrador'
-                ],
+                rolesPermitidos: ROLES_PERMITIDOS,
                 client
             });
 
-        // Registrar cliente y dirección
-        // utilizando la misma conexión
-        const cliente = await crearCliente(
+        // La ciudad debe coincidir con la ruta
+        if (
+            ciudadSolicitada !== null &&
+            ciudadSolicitada !== ruta.id_ciudad
+        ) {
+            throw new ErrorNegocio(
+                'La ciudad del cliente debe coincidir con la ciudad de la ruta',
+                400
+            );
+        }
+
+        // Obtener ciudad directamente de la ruta
+        return crearCliente(
             {
-                nombre: nombreNormalizado,
-                documento: documentoNormalizado,
-                telefono: telefonoNormalizado,
+                ...clienteNormalizado,
                 rutaId: ruta.id,
                 creadoPor: usuario.id,
-                direccion: direccionNormalizada
+                direccion: {
+                    ...direccionNormalizada,
+                    ciudad_id: ruta.id_ciudad
+                }
             },
             client
         );
 
-        return cliente;
+    });
+
+};
+
+
+// Actualizar cliente y dirección principal
+const actualizarClienteService = async ({
+    id,
+    datos,
+    usuarioId
+}) => {
+
+    const clienteId = normalizarId(
+        id,
+        'El ID del cliente'
+    );
+
+    validarObjeto(datos, 'Los datos del cliente');
+
+    // No permitir modificar campos permanentes
+    validarCamposPermitidos(datos, [
+        'nombre',
+        'documento',
+        'telefono',
+        'direccion'
+    ]);
+
+    validarObjeto(datos.direccion, 'La dirección');
+
+    validarCamposPermitidos(datos.direccion, [
+        'direccion',
+        'referencia',
+        'latitud',
+        'longitud'
+    ]);
+
+    const clienteNormalizado =
+        normalizarDatosCliente(datos);
+
+    const direccionNormalizada =
+        normalizarDireccion(datos.direccion);
+
+    return ejecutarTransaccion(async (client) => {
+
+        // 1. Obtener contexto sin bloquear
+        const contexto = await obtenerContextoCliente(
+            clienteId,
+            client
+        );
+
+        if (!contexto) {
+            throw new ErrorNegocio(
+                'Cliente no encontrado',
+                404
+            );
+        }
+
+        // 2. Bloquear usuario y ruta
+        const { ruta } = await bloquearUsuarioYRuta({
+            usuarioId,
+            rutaId: contexto.ruta_id,
+            rolesPermitidos: ROLES_PERMITIDOS,
+            client
+        });
+
+        // 3. Bloquear cliente
+        const cliente = await obtenerClienteParaActualizar(
+            clienteId,
+            client
+        );
+
+        if (!cliente) {
+            throw new ErrorNegocio(
+                'Cliente no encontrado',
+                404
+            );
+        }
+
+        // 4. Revalidar contexto después del bloqueo
+        if (cliente.ruta_id !== ruta.id) {
+            throw new ErrorNegocio(
+                'La asignación del cliente cambió. Intenta nuevamente',
+                409
+            );
+        }
+
+        // 5. Bloquear dirección principal
+        const direccionPrincipal =
+            await obtenerDireccionPrincipalParaActualizar(
+                clienteId,
+                client
+            );
+
+        if (!direccionPrincipal) {
+            throw new ErrorNegocio(
+                'El cliente no tiene una dirección principal registrada',
+                409
+            );
+        }
+
+        // 6. Actualizar información personal
+        const clienteActualizado =
+            await actualizarCliente(
+                clienteId,
+                clienteNormalizado,
+                client
+            );
+
+        if (!clienteActualizado) {
+            throw new ErrorNegocio(
+                'No fue posible actualizar el cliente',
+                409
+            );
+        }
+
+        // 7. Actualizar dirección principal
+        const direccionActualizada =
+            await actualizarDireccionPrincipal(
+                direccionPrincipal.id,
+                clienteId,
+                {
+                    ...direccionNormalizada,
+                    ciudad_id: ruta.id_ciudad
+                },
+                client
+            );
+
+        if (!direccionActualizada) {
+            throw new ErrorNegocio(
+                'No fue posible actualizar la dirección',
+                409
+            );
+        }
+
+        // 8. Retornar ambos registros
+        return {
+            ...clienteActualizado,
+            direccion: direccionActualizada
+        };
 
     });
 
@@ -250,5 +494,6 @@ const crearClienteService = async ({
 
 
 module.exports = {
-    crearClienteService
+    crearClienteService,
+    actualizarClienteService
 };
