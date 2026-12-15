@@ -2,14 +2,46 @@
 const pool = require('../db/pool');
 
 
-const crearGasto = async ({ rutaId, usuarioId, descripcion, monto, categoria, fecha }) => {
-    const result = await pool.query(
-        `INSERT INTO gastos (ruta_id, usuario_id, descripcion, monto, categoria, fecha)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, ruta_id, usuario_id, descripcion, monto, categoria,
-                   TO_CHAR(fecha, 'YYYY-MM-DD') AS fecha`,
-        [rutaId, usuarioId, descripcion, monto, categoria || null, fecha]
+const crearGasto = async (
+    {
+        rutaId,
+        usuarioId,
+        descripcion,
+        monto,
+        categoria,
+        fecha
+    },
+    client
+) => {
+
+    const result = await client.query(
+        `INSERT INTO gastos (
+            ruta_id,
+            usuario_id,
+            descripcion,
+            monto,
+            categoria,
+            fecha
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING
+            id,
+            ruta_id,
+            usuario_id,
+            descripcion,
+            monto,
+            categoria,
+            TO_CHAR(fecha, 'YYYY-MM-DD') AS fecha`,
+        [
+            rutaId,
+            usuarioId,
+            descripcion,
+            monto,
+            categoria || null,
+            fecha
+        ]
     );
+
     return result.rows[0];
 };
 

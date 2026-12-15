@@ -1,10 +1,57 @@
 const pool = require('../db/pool');
 
-const crearMovimiento = async ({rutaId, tipo, monto, descripcion, usuarioId, fecha}) => {
-    const result = await pool.query(
-        `INSERT INTO caja_movimientos (ruta_id, tipo, monto, descripcion, usuario_id, fecha)
-        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-        [rutaId, tipo, monto, descripcion || null, usuarioId, fecha]
+
+const existeBaseInicial = async (
+    rutaId,
+    client = pool
+) => {
+
+    const result = await client.query(
+        `SELECT EXISTS (
+            SELECT 1
+            FROM caja_movimientos
+            WHERE ruta_id = $1
+              AND tipo = 'base_inicial'
+        ) AS existe`,
+        [rutaId]
+    );
+
+    return result.rows[0].existe;
+};
+
+
+
+const crearMovimiento = async (
+    {
+        rutaId,
+        tipo,
+        monto,
+        descripcion,
+        usuarioId,
+        fecha
+    },
+    client
+) => {
+
+    const result = await client.query(
+        `INSERT INTO caja_movimientos (
+            ruta_id,
+            tipo,
+            monto,
+            descripcion,
+            usuario_id,
+            fecha
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING *`,
+        [
+            rutaId,
+            tipo,
+            monto,
+            descripcion || null,
+            usuarioId,
+            fecha
+        ]
     );
 
     return result.rows[0];
@@ -32,39 +79,211 @@ const listarMovimientos = async ({ cobradorId, rutaId, fecha }) => {
 
 
 // Caja de UNA ruta a una fecha: acumulado hasta esa fecha + desglose del día
-const calcularCaja = async (rutaId, fecha) => {
-    const result = await pool.query(
+
+const calcularCaja = async (
+    rutaId,
+    fecha,
+    client = pool
+) => {
+
+    const result = await client.query(
         `SELECT
-            -- ===== ACUMULADO hasta la fecha (da la caja) =====
-            COALESCE((SELECT SUM(CASE WHEN tipo = 'retiro' THEN -monto ELSE monto END)
-                      FROM caja_movimientos
-                      WHERE ruta_id = $1 AND fecha <= $2), 0) AS movimientos,
 
-            COALESCE((SELECT SUM(monto) FROM pagos
-                      WHERE ruta_id = $1
-                        AND (fecha_pago AT TIME ZONE 'America/Bogota')::date <= $2), 0) AS cobrado_acum,
+            -- MOVIMIENTOS ACUMULADOS
+            COALESCE((
+                SELECT SUM(
+                    CASE
+                        WHEN tipo = 'retiro' THEN -monto
+                        ELSE monto
+                    END
+                )
+                FROM caja_movimientos
+                WHERE ruta_id = $1
+                    AND fecha <= $2::date
+            ), 0) AS movimientos,
 
-            COALESCE((SELECT SUM(monto) FROM creditos
-                      WHERE ruta_id = $1 AND estado <> 'cancelado'
-                        AND fecha_desembolso <= $2), 0) AS prestado_acum,
+            -- PAGOS ACUMULADOS
+            COALESCE((
+                SELECT SUM(monto)
+                FROM pagos
+                WHERE ruta_id = $1
+                    AND fecha_pago < (
+                        ($2::date + 1)::timestamp
+                        AT TIME ZONE 'America/Bogota'
+                    )
+            ), 0) AS cobrado_acum,
 
-            COALESCE((SELECT SUM(monto) FROM gastos
-                      WHERE ruta_id = $1 AND fecha <= $2), 0) AS gastos_acum,
+            -- DESEMBOLSOS ACUMULADOS
+            COALESCE((
+                SELECT SUM(monto)
+                FROM creditos
+                WHERE ruta_id = $1
+                    AND fecha_desembolso <= $2::date
+                    AND NOT (
+                        estado = 'cancelado'
+                        AND tipo_cancelacion
+                            IS NOT DISTINCT FROM 'error_registro'
+                    )
+            ), 0) AS prestado_acum,
 
-            -- ===== SOLO DEL DÍA =====
-            COALESCE((SELECT SUM(monto) FROM pagos
-                      WHERE ruta_id = $1
-                        AND (fecha_pago AT TIME ZONE 'America/Bogota')::date = $2), 0) AS cobrado_dia,
+            -- GASTOS ACUMULADOS
+            COALESCE((
+                SELECT SUM(monto)
+                FROM gastos
+                WHERE ruta_id = $1
+                    AND fecha <= $2::date
+            ), 0) AS gastos_acum,
 
-            COALESCE((SELECT SUM(monto) FROM creditos
-                      WHERE ruta_id = $1 AND estado <> 'cancelado'
-                        AND fecha_desembolso = $2), 0) AS prestado_dia,
+            -- MOVIMIENTOS DEL DÍA
+            COALESCE((
+            SELECT SUM(
+                CASE
+                    WHEN tipo = 'retiro' THEN -monto
+                    ELSE monto
+                END
+            )
+            FROM caja_movimientos
+            WHERE ruta_id = $1
+                AND fecha = $2::date
+        ), 0) AS movimientos_dia,
 
-            COALESCE((SELECT SUM(monto) FROM gastos
-                      WHERE ruta_id = $1 AND fecha = $2), 0) AS gastos_dia`,
+            -- PAGOS DEL DÍA
+            COALESCE((
+                SELECT SUM(monto)
+                FROM pagos
+                WHERE ruta_id = $1
+                    AND fecha_pago >= (
+                        $2::date::timestamp
+                        AT TIME ZONE 'America/Bogota'
+                    )
+                    AND fecha_pago < (
+                        ($2::date + 1)::timestamp
+                        AT TIME ZONE 'America/Bogota'
+                    )
+            ), 0) AS cobrado_dia,
+
+            -- DESEMBOLSOS DEL DÍA
+            COALESCE((
+                SELECT SUM(monto)
+                FROM creditos
+                WHERE ruta_id = $1
+                    AND fecha_desembolso = $2::date
+                    AND NOT (
+                        estado = 'cancelado'
+                        AND tipo_cancelacion
+                            IS NOT DISTINCT FROM 'error_registro'
+                    )
+            ), 0) AS prestado_dia,
+
+            -- GASTOS DEL DÍA
+            COALESCE((
+                SELECT SUM(monto)
+                FROM gastos
+                WHERE ruta_id = $1
+                    AND fecha = $2::date
+            ), 0) AS gastos_dia`,
+
         [rutaId, fecha]
     );
+
     return result.rows[0];
+
 };
 
-module.exports = { crearMovimiento, listarMovimientos, calcularCaja };  
+
+const obtenerDevolucionPorCredito = async (
+    creditoId,
+    client = pool
+) => {
+
+    const result = await client.query(
+        `SELECT
+            id,
+            credito_id,
+            ruta_id,
+            monto,
+            usuario_id,
+            TO_CHAR(
+                fecha,
+                'YYYY-MM-DD'
+            ) AS fecha
+         FROM caja_movimientos
+         WHERE credito_id = $1
+            AND tipo = 'devolucion'`,
+        [creditoId]
+    );
+
+    return result.rows[0];
+
+};
+
+
+
+const registrarDevolucionCredito = async (
+    {
+        creditoId,
+        rutaId,
+        monto,
+        usuarioId,
+        fecha,
+        descripcion
+    },
+    client
+) => {
+
+    const result = await client.query(
+        `INSERT INTO caja_movimientos (
+            credito_id,
+            ruta_id,
+            tipo,
+            monto,
+            descripcion,
+            usuario_id,
+            fecha
+        )
+        VALUES (
+            $1,
+            $2,
+            'devolucion',
+            $3,
+            $4,
+            $5,
+            $6
+        )
+        RETURNING
+            id,
+            credito_id,
+            ruta_id,
+            tipo,
+            monto,
+            descripcion,
+            usuario_id,
+            TO_CHAR(
+                fecha,
+                'YYYY-MM-DD'
+            ) AS fecha,
+            creado_en`,
+        [
+            creditoId,
+            rutaId,
+            monto,
+            descripcion,
+            usuarioId,
+            fecha
+        ]
+    );
+
+    return result.rows[0];
+
+};
+
+
+
+module.exports = {
+    crearMovimiento,
+    listarMovimientos,
+    calcularCaja,
+    obtenerDevolucionPorCredito,
+    registrarDevolucionCredito,
+    existeBaseInicial
+};  
