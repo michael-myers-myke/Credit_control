@@ -7,11 +7,18 @@ import {
 } from '../api/creditosApi'
 
 
-export const useCreditos = ({ enabled = true } = {}) => {
+export const useCreditos = ({
+    enabled = true,
+    usuarioId = null
+} = {}) => {
 
     return useQuery({
 
-        queryKey: ['creditos'],
+        queryKey: [
+            'creditos',
+            'listado',
+            usuarioId
+        ],
 
         queryFn: obtenerCreditos,
 
@@ -22,21 +29,42 @@ export const useCreditos = ({ enabled = true } = {}) => {
 }
 
 
-export const useCreditoPorId = (id) => {
+export const useCreditoPorId = (
+    id,
+    {
+        enabled = true,
+        usuarioId = null
+    } = {}
+) => {
 
     return useQuery({
 
-        queryKey: ['creditos', id],
+        queryKey: [
+            'creditos',
+            'detalle',
+            usuarioId,
+            id
+        ],
 
-        queryFn: ({ signal }) => obtenerCreditoPorId({
-            id,
-            signal
-        }),
+        queryFn: ({ signal }) =>
+            obtenerCreditoPorId({
+                id,
+                signal
+            }),
 
         enabled:
+            enabled &&
             Number.isInteger(id) &&
             id > 0 &&
-            id <= 2147483647
+            id <= 2147483647,
+
+        staleTime: 0,
+
+        refetchOnMount: 'always',
+
+        retry: false,
+
+        networkMode: 'always'
 
     })
 

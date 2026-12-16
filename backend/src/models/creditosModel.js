@@ -589,6 +589,7 @@ const verificarOperacionCredito = async ({
 
 
 
+
 // Columnas compartidas para las consultas de lectura
 const COLUMNAS_LECTURA = `
     cr.id,
@@ -612,11 +613,45 @@ const COLUMNAS_LECTURA = `
     cr.cancelado_por,
     cr.cancelado_en,
     cr.motivo_cancelacion,
-    cr.tipo_cancelacion
+    cr.tipo_cancelacion,
+
+    resumen.total_credito::text AS total_credito,
+
+    (
+        resumen.total_credito - cr.monto
+    )::text AS total_intereses,
+
+    resumen.total_pagado::text AS total_pagado,
+
+    resumen.saldo_pendiente::text AS saldo_pendiente,
+
+    resumen.cuotas_pagadas,
+
+    resumen.cuotas_pendientes,
+
+    resumen.cuotas_en_mora,
+
+    resumen.tiene_pagos,
+
+    CASE
+        WHEN cr.estado = 'cancelado'
+            THEN 'cancelado'
+
+        WHEN resumen.total_cuotas = 0
+            THEN cr.estado
+
+        WHEN resumen.saldo_pendiente = 0
+            THEN 'pagado'
+
+        WHEN resumen.cuotas_en_mora > 0
+            THEN 'mora'
+
+        ELSE 'activo'
+    END AS estado_consulta
 `;
 
 
-// Relaciones compartidas
+// Relaciones y agregados financieros
 const RELACIONES_LECTURA = `
     FROM creditos cr
 
@@ -628,8 +663,126 @@ const RELACIONES_LECTURA = `
 
     JOIN ciudades ci
         ON ci.id = r.id_ciudad
-`;
 
+    CROSS JOIN LATERAL (
+
+        SELECT
+            COUNT(*)::integer AS total_cuotas,
+
+            COALESCE(
+                SUM(q.valor), 0
+            ) AS total_credito,
+
+            COALESCE(
+                SUM(q.total_pagado), 0
+            ) AS total_pagado,
+
+            COALESCE(
+                SUM(q.saldo_pendiente), 0
+            ) AS saldo_pendiente,
+
+            COUNT(*) FILTER (
+                WHERE q.estado_consulta = 'pagada'
+            )::integer AS cuotas_pagadas,
+
+            COUNT(*) FILTER (
+                WHERE q.saldo_pendiente > 0
+            )::integer AS cuotas_pendientes,
+
+            COUNT(*) FILTER (
+                WHERE q.estado_consulta = 'mora'
+            )::integer AS cuotas_en_mora,
+
+            COALESCE(
+                BOOL_OR(q.tiene_pagos), FALSE
+            ) AS tiene_pagos,
+
+            COALESCE(
+                JSON_AGG(
+                    JSON_BUILD_OBJECT(
+                        'id', q.id,
+                        'numero_cuota', q.numero_cuota,
+                        'fecha_vencimiento',
+                            TO_CHAR(
+                                q.fecha_vencimiento,
+                                'YYYY-MM-DD'
+                            ),
+                        'valor', q.valor::text,
+                        'estado', q.estado,
+                        'estado_consulta',
+                            q.estado_consulta,
+                        'total_pagado',
+                            q.total_pagado::text,
+                        'saldo_pendiente',
+                            q.saldo_pendiente::text
+                    )
+                    ORDER BY q.numero_cuota
+                ),
+                '[]'::json
+            ) AS cuotas
+
+        FROM (
+
+            SELECT
+                c.id,
+                c.numero_cuota,
+                c.fecha_vencimiento,
+                c.valor,
+                c.estado,
+
+                pagos.total_pagado,
+                pagos.tiene_pagos,
+
+                CASE
+                    WHEN cr.estado = 'cancelado'
+                        THEN 0::numeric
+
+                    ELSE GREATEST(
+                        c.valor - pagos.total_pagado,
+                        0::numeric
+                    )
+                END AS saldo_pendiente,
+
+                CASE
+                    WHEN pagos.total_pagado >= c.valor
+                        THEN 'pagada'
+
+                    WHEN cr.estado = 'cancelado'
+                        THEN 'no_exigible'
+
+                    WHEN c.fecha_vencimiento <
+                        (
+                            CURRENT_TIMESTAMP
+                            AT TIME ZONE 'America/Bogota'
+                        )::date
+                        THEN 'mora'
+
+                    ELSE 'pendiente'
+                END AS estado_consulta
+
+            FROM cuotas c
+
+            CROSS JOIN LATERAL (
+
+                SELECT
+                    COALESCE(
+                        SUM(p.monto), 0
+                    ) AS total_pagado,
+
+                    COUNT(*) > 0 AS tiene_pagos
+
+                FROM pagos p
+
+                WHERE p.cuota_id = c.id
+
+            ) pagos
+
+            WHERE c.credito_id = cr.id
+
+        ) q
+
+    ) resumen
+`;
 
 
 // Columnas adicionales para el detalle
@@ -637,28 +790,7 @@ const COLUMNAS_DETALLE = `
     cr.usuario_id,
     cr.creado_en,
     cr.actualizado_en,
-
-    COALESCE(
-        (
-            SELECT JSON_AGG(
-                JSON_BUILD_OBJECT(
-                    'id', c.id,
-                    'numero_cuota', c.numero_cuota,
-                    'fecha_vencimiento',
-                        TO_CHAR(
-                            c.fecha_vencimiento,
-                            'YYYY-MM-DD'
-                        ),
-                    'valor', c.valor::text,
-                    'estado', c.estado
-                )
-                ORDER BY c.numero_cuota
-            )
-            FROM cuotas c
-            WHERE c.credito_id = cr.id
-        ),
-        '[]'::json
-    ) AS cuotas
+    resumen.cuotas
 `;
 
 
@@ -737,8 +869,7 @@ const obtenerCreditoPorIdYCobrador = async (
 
 };
 
-
-// Listar cuotas
+//Listar Cuotas
 const listarCuotasPorCredito = async (
     creditoId
 ) => {
