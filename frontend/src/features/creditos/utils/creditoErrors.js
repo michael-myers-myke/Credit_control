@@ -84,3 +84,81 @@ export const obtenerMensajeErrorCredito = error => {
     return 'No fue posible completar la solicitud.'
 
 }
+
+
+
+export const clasificarErrorOperacionCredito = error => {
+
+    const status = error?.response?.status
+
+
+    if (status === 401) {
+
+        return {
+
+            tipo: 'sesion',
+
+            mensaje:
+                'Vuelve a iniciar sesión con el mismo usuario para recuperar la operación.'
+
+        }
+
+    }
+
+
+    if (status === 403 || status === 404) {
+
+        return {
+
+            tipo: 'acceso',
+
+            mensaje:
+                'No fue posible verificar el acceso a la operación. La clave se conservará.'
+
+        }
+
+    }
+
+
+    if (status === 400 || status === 409) {
+
+        return {
+
+            tipo: 'conflicto',
+
+            mensaje:
+                'La solicitud presenta un rechazo o conflicto. Verifica la operación antes de realizar otro registro.'
+
+        }
+
+    }
+
+
+    if (
+        !error?.response ||
+        status >= 500
+    ) {
+
+        return {
+
+            tipo: 'incierto',
+
+            mensaje:
+                'No se pudo confirmar el resultado. Conserva la operación y verifica su estado.'
+
+        }
+
+    }
+
+
+    return {
+
+        tipo: 'desconocido',
+
+        mensaje:
+            'No fue posible determinar el estado de la operación.'
+
+    }
+
+}
+

@@ -14,12 +14,25 @@ import {
     obtenerMensajeErrorCredito
 } from '../utils/creditoErrors'
 
+import {
+    registrarCreditoQA
+} from '../api/creditoRegistroQaApi'
+
+import {
+    obtenerVistaPreviaCredito
+} from '../api/creditosApi'
+
 
 export const CREDITOS_QA_QUERY_KEY = [
     'creditos-qa'
 ]
 
 
+import {
+    verificarOperacionCredito
+} from '../api/creditosApi'
+
+// Mutación exclusiva de demostración
 export const useCrearCreditoSimulado = () => {
 
     const queryClient = useQueryClient()
@@ -31,9 +44,6 @@ export const useCrearCreditoSimulado = () => {
         mutationFn: simularRegistroCredito,
 
         retry: false,
-
-
-        // Respuesta exitosa
 
         onSuccess: async () => {
 
@@ -60,9 +70,6 @@ export const useCrearCreditoSimulado = () => {
 
         },
 
-
-        // Respuesta de error
-
         onError: error => {
 
             toast.error(
@@ -83,3 +90,72 @@ export const useCrearCreditoSimulado = () => {
     })
 
 }
+
+
+// Solicitar vista previa al backend
+export const useVistaPreviaCredito = () => {
+
+    return useMutation({
+
+        mutationKey: [
+            'creditos',
+            'vista-previa'
+        ],
+
+        mutationFn: obtenerVistaPreviaCredito,
+
+        retry: false,
+
+        gcTime: 0
+
+    })
+
+}
+
+
+// Registro persistente con idempotencia en QA
+// Registro persistente con idempotencia en QA
+export const useRegistrarCreditoQA = () => {
+
+    return useMutation({
+
+        mutationKey: [
+            'creditos-qa',
+            'registro-http'
+        ],
+
+        mutationFn: registrarCreditoQA,
+
+        retry: false,
+
+        networkMode: 'always',
+
+        gcTime: 0
+
+    })
+
+}
+
+
+
+export const useVerificarOperacionCredito = () => {
+
+    return useMutation({
+
+        mutationKey: [
+            'creditos-qa',
+            'verificar-operacion'
+        ],
+
+        mutationFn: verificarOperacionCredito,
+
+        retry: false,
+
+        networkMode: 'always',
+
+        gcTime: 0
+
+    })
+
+}
+

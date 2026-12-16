@@ -1,24 +1,16 @@
 
 import {
-
     CalendarDays,
-
     Info
-
 } from 'lucide-react'
 
 import { DataTable } from '../../../components/ui'
 
 import {
-
     formatMonto,
-
     formatFecha,
-
     formatTasa,
-
     formatPeriodicidad
-
 } from '../utils/creditoFormatters'
 
 
@@ -26,14 +18,16 @@ export const CreditoPreview = ({
 
     datos,
 
-    preview = null
+    preview = null,
+
+    isDemo = false
 
 }) => {
 
     if (!datos) return null
 
 
-    // Información ingresada por el usuario
+    // 1. Información ingresada por el usuario
 
     const datosIngresados = [
 
@@ -60,7 +54,7 @@ export const CreditoPreview = ({
     ]
 
 
-    // Resultados independientes de demostración
+    // 2. Resultados de la vista previa
 
     const stats = [
 
@@ -81,14 +75,14 @@ export const CreditoPreview = ({
         },
 
         {
-            label: 'Valor por cuota',
+            label: 'Valor de primera cuota',
             value: preview?.valor_cuota
         }
 
     ]
 
 
-    // Proteger el componente frente a datos ausentes
+    // 3. Proteger el componente frente a datos ausentes
 
     const cuotas = Array.isArray(preview?.cuotas)
 
@@ -97,12 +91,11 @@ export const CreditoPreview = ({
         : []
 
 
-    // Columnas del calendario
+    // 4. Columnas del calendario
 
     const columns = [
 
         {
-
             key: 'numero_cuota',
 
             header: 'Cuota',
@@ -120,7 +113,6 @@ export const CreditoPreview = ({
         },
 
         {
-
             key: 'fecha_vencimiento',
 
             header: 'Vencimiento',
@@ -138,7 +130,6 @@ export const CreditoPreview = ({
         },
 
         {
-
             key: 'valor',
 
             header: 'Valor',
@@ -217,6 +208,8 @@ export const CreditoPreview = ({
                 </div>
 
 
+                {/* Fecha de desembolso */}
+
                 <div className="
                     rounded-control border border-border
                     bg-background p-3
@@ -241,53 +234,69 @@ export const CreditoPreview = ({
             </section>
 
 
-            {/* Resultados de demostración */}
+            {/* Resultados de la vista previa */}
 
             {preview ? (
 
                 <section className="space-y-3">
 
-                    <div className="
-                        flex items-start gap-2.5
-                        rounded-control
-                        border border-warning/20
-                        bg-warning/5 p-3
-                    ">
+                    {/* Advertencia exclusiva de demostración */}
 
-                        <Info
+                    {isDemo && (
 
-                            size={17}
-
-                            className="
-                                text-warning shrink-0 mt-0.5
-                            "
-
-                            aria-hidden="true"
-
-                        />
-
-                        <p className="
-                            text-xs text-warning leading-relaxed
+                        <div className="
+                            flex items-start gap-2.5
+                            rounded-control
+                            border border-warning/20
+                            bg-warning/5 p-3
                         ">
 
-                            Los siguientes resultados son
-                            datos ficticios de demostración.
-                            No corresponden necesariamente
-                            a la información ingresada.
+                            <Info
 
-                        </p>
+                                size={17}
 
-                    </div>
+                                className="
+                                    text-warning shrink-0 mt-0.5
+                                "
 
+                                aria-hidden="true"
+
+                            />
+
+                            <p className="
+                                text-xs text-warning leading-relaxed
+                            ">
+
+                                Los siguientes resultados son
+                                datos ficticios de demostración.
+                                No corresponden necesariamente
+                                a la información ingresada.
+
+                            </p>
+
+                        </div>
+
+                    )}
+
+
+                    {/* Encabezado dinámico */}
 
                     <h3 className="
                         text-sm font-semibold text-text
                     ">
 
-                        Resumen de demostración
+                        {isDemo
+
+                            ? 'Resumen de demostración'
+
+                            : 'Resumen del crédito'
+
+                        }
 
                     </h3>
 
+
+                    {/* Tarjetas del resumen */}
 
                     <div className="grid grid-cols-2 gap-3">
 
@@ -302,8 +311,12 @@ export const CreditoPreview = ({
                                     border border-border p-3
 
                                     ${stat.highlighted
+
                                         ? 'bg-primary/5'
-                                        : 'bg-background'}
+
+                                        : 'bg-background'
+
+                                    }
                                 `}
 
                             >
@@ -320,8 +333,12 @@ export const CreditoPreview = ({
                                     break-words
 
                                     ${stat.highlighted
+
                                         ? 'text-primary'
-                                        : 'text-text'}
+
+                                        : 'text-text'
+
+                                    }
                                 `}>
 
                                     {formatMonto(stat.value)}
@@ -335,12 +352,14 @@ export const CreditoPreview = ({
                     </div>
 
 
-                    {/* Calendario */}
+                    {/* Calendario de cuotas */}
 
                     <section className="
                         rounded-card border border-border
                         overflow-hidden
                     ">
+
+                        {/* Encabezado del calendario */}
 
                         <div className="
                             flex items-center justify-between
@@ -349,6 +368,7 @@ export const CreditoPreview = ({
 
                             <div className="
                                 flex items-center gap-2
+                                min-w-0
                             ">
 
                                 <CalendarDays
@@ -367,7 +387,13 @@ export const CreditoPreview = ({
                                     text-sm font-semibold
                                 ">
 
-                                    Calendario de demostración
+                                    {isDemo
+
+                                        ? 'Calendario de demostración'
+
+                                        : 'Calendario de cuotas'
+
+                                    }
 
                                 </h3>
 
@@ -378,12 +404,24 @@ export const CreditoPreview = ({
                                 text-xs text-muted whitespace-nowrap
                             ">
 
-                                {cuotas.length} cuotas
+                                {cuotas.length}
+
+                                {' '}
+
+                                {cuotas.length === 1
+
+                                    ? 'cuota'
+
+                                    : 'cuotas'
+
+                                }
 
                             </span>
 
                         </div>
 
+
+                        {/* Tabla de cuotas */}
 
                         <div className="
                             max-h-64 overflow-y-auto
@@ -412,6 +450,8 @@ export const CreditoPreview = ({
                         </div>
 
 
+                        {/* Total del calendario */}
+
                         <div className="
                             flex items-center justify-between
                             gap-3 p-3 border-t border-border
@@ -422,7 +462,13 @@ export const CreditoPreview = ({
                                 text-sm font-medium text-muted
                             ">
 
-                                Total de demostración
+                                {isDemo
+
+                                    ? 'Total de demostración'
+
+                                    : 'Total del crédito'
+
+                                }
 
                             </span>
 
@@ -442,6 +488,8 @@ export const CreditoPreview = ({
                 </section>
 
             ) : (
+
+                /* Estado sin resultados */
 
                 <div className="
                     flex items-start gap-2.5
@@ -463,8 +511,8 @@ export const CreditoPreview = ({
                         text-xs text-muted leading-relaxed
                     ">
 
-                        Los resultados definitivos todavía
-                        no están disponibles.
+                        Los resultados de la vista previa
+                        todavía no están disponibles.
 
                     </p>
 

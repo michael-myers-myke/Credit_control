@@ -4,7 +4,8 @@ const {
     listarCreditos,
     listarCreditosPorCobrador,
     obtenerCreditoPorId,
-    obtenerCreditoPorIdYCobrador
+    obtenerCreditoPorIdYCobrador,
+    verificarOperacionCredito
 } = require('../models/creditosModel');
 
 const {
@@ -27,7 +28,8 @@ const {
 } = require('../models/clientesModel');
 
 const {
-    esFechaValida
+    esFechaValida,
+    hoyColombia
 } = require('../utils/fechas');
 
 const {
@@ -35,6 +37,14 @@ const {
     aTexto
 } = require('../utils/dinero');
 
+
+const {
+    formatearVistaPreviaCredito
+} = require('../utils/formatearVistaPreviaCredito');
+
+const {
+    validarClaveIdempotencia
+} = require('../utils/idempotencia');
 
 
 // Validar identificadores INTEGER de PostgreSQL
@@ -63,10 +73,18 @@ const normalizarId = valor => {
 
 
 
-// Crear crédito
-const crearCreditoController = async (req, res) => {
+
+// Vista previa del crédito en entorno de pruebas
+const vistaPreviaCreditoController = async (req, res) => {
 
     try {
+
+        // Restringir esta etapa al entorno de desarrollo
+        if (process.env.NODE_ENV !== 'development') {
+            return res.status(403).json({
+                message: 'Vista previa QA no disponible'
+            });
+        }
 
         const {
             cliente_id,
@@ -77,7 +95,170 @@ const crearCreditoController = async (req, res) => {
             fecha_desembolso
         } = req.body ?? {};
 
-        // Validar campos obligatorios
+
+        // 1. Validar campos obligatorios
+        if (
+            cliente_id == null ||
+            monto == null ||
+            tasa_interes == null ||
+            num_cuotas == null ||
+            !periodicidad ||
+            !fecha_desembolso
+        ) {
+            return res.status(400).json({
+                message: 'Datos incompletos para la vista previa'
+            });
+        }
+
+
+        // 2. Validar identificador
+        const clienteId = normalizarId(cliente_id);
+
+        if (clienteId === null) {
+            return res.status(400).json({
+                message: 'cliente_id debe ser un número válido'
+            });
+        }
+
+
+        // 3. Validar formatos existentes
+        const montoNormalizado = aTexto(
+            validarMontoPositivo(monto)
+        );
+
+        const tasaNormalizada = aTexto(
+            validarTasaInteres(tasa_interes)
+        );
+
+
+        // 4. Validar cantidad de cuotas
+        const numCuotas = normalizarId(num_cuotas);
+
+        if (numCuotas === null || numCuotas > 365) {
+            return res.status(400).json({
+                message: 'num_cuotas debe ser un entero entre 1 y 365'
+            });
+        }
+
+
+        // 5. Validar periodicidad
+        if (!PERIODICIDADES_VALIDAS.includes(periodicidad)) {
+            return res.status(400).json({
+                message: 'La periodicidad no es válida'
+            });
+        }
+
+
+        // 6. Validar fecha
+        if (!esFechaValida(fecha_desembolso)) {
+            return res.status(400).json({
+                message: 'La fecha de desembolso no es válida'
+            });
+        }
+
+        if (fecha_desembolso > hoyColombia()) {
+            return res.status(400).json({
+                message: 'La fecha no puede ser futura'
+            });
+        }
+
+
+        // 7. Consultar cliente según el rol
+        const cliente = req.user.rol === 'admin'
+
+            ? await obtenerClientePorId(clienteId)
+
+            : await obtenerClientePorIdYCobrador(
+                clienteId,
+                req.user.id
+            );
+
+
+        if (!cliente) {
+            return res.status(404).json({
+                message: 'Cliente no encontrado'
+            });
+        }
+
+
+        // 8. Validar estado de la ruta
+        if (cliente.ruta_activa !== true) {
+            return res.status(409).json({
+                message: 'La ruta del cliente no está activa'
+            });
+        }
+
+
+        // 9. Calcular la vista previa
+        const cuotas = calcularCuotas({
+            monto: montoNormalizado,
+            tasaInteres: tasaNormalizada,
+            numCuotas,
+            periodicidad,
+            fechaDesembolso: fecha_desembolso
+        });
+
+        // 10. Adaptar la respuesta al contrato del frontend
+        const vistaPrevia = formatearVistaPreviaCredito({
+            clienteId,
+            monto: montoNormalizado,
+            tasaInteres: tasaNormalizada,
+            numCuotas,
+            periodicidad,
+            fechaDesembolso: fecha_desembolso,
+            cuotas
+        });
+
+        // 11. Responder sin registrar información
+        return res.status(200).json(vistaPrevia);
+
+    } catch (error) {
+
+        if (error instanceof ErrorNegocio) {
+            return res.status(error.status).json({
+                message: error.message
+            });
+        }
+
+        console.error(
+            'Error en vista previa del crédito:',
+            error
+        );
+
+        return res.status(500).json({
+            message: 'Error interno del servidor'
+        });
+
+    }
+
+};
+
+
+
+
+// Crear crédito
+
+// Crear crédito con idempotencia
+const crearCreditoController = async (req, res) => {
+
+    try {
+
+        // 1. Validar clave de idempotencia
+        const idempotencyKey = validarClaveIdempotencia(
+            req.get('Idempotency-Key')
+        );
+
+        // 2. Obtener datos de la solicitud
+        const {
+            cliente_id,
+            monto,
+            tasa_interes,
+            num_cuotas,
+            periodicidad,
+            fecha_desembolso
+        } = req.body ?? {};
+
+        // 3. Validar campos obligatorios
         if (
             cliente_id == null ||
             monto == null ||
@@ -91,64 +272,30 @@ const crearCreditoController = async (req, res) => {
             });
         }
 
-        // Validar formato del ID del cliente
-        if (
-            !['number', 'string'].includes(
-                typeof cliente_id
-            ) ||
-            !/^\d+$/.test(String(cliente_id))
-        ) {
+        // 4. Validar identificador del cliente
+        const clienteId = normalizarId(cliente_id);
+
+        if (clienteId === null) {
             return res.status(400).json({
                 message: 'cliente_id debe ser un número válido'
             });
         }
 
-        const clienteId = Number(cliente_id);
+        // 5. Validar y normalizar capital
+        const montoNormalizado = aTexto(
+            validarMontoPositivo(monto)
+        );
+
+        // 6. Validar y normalizar tasa de interés
+        const tasaNormalizada = aTexto(
+            validarTasaInteres(tasa_interes)
+        );
+
+        // 7. Validar número de cuotas
+        const numCuotas = normalizarId(num_cuotas);
 
         if (
-            !Number.isInteger(clienteId) ||
-            clienteId <= 0 ||
-            clienteId > 2147483647
-        ) {
-            return res.status(400).json({
-                message: 'cliente_id debe ser un número válido'
-            });
-        }
-
-        // Validar capital con BigInt
-        const montoCentavos =
-            validarMontoPositivo(monto);
-
-        // Normalizar capital como texto decimal
-        const montoNormalizado =
-            aTexto(montoCentavos);
-
-        // Validar tasa de interés
-        const tasaCentavos =
-            validarTasaInteres(tasa_interes);
-
-        // Normalizar tasa como texto decimal
-        const tasaNormalizada =
-            aTexto(tasaCentavos);
-
-        // Validar formato de cantidad de cuotas
-        if (
-            !['number', 'string'].includes(
-                typeof num_cuotas
-            ) ||
-            !/^\d+$/.test(String(num_cuotas))
-        ) {
-            return res.status(400).json({
-                message: 'num_cuotas debe ser un entero entre 1 y 365'
-            });
-        }
-
-        const numCuotas = Number(num_cuotas);
-
-        // Validar número de cuotas
-        if (
-            !Number.isInteger(numCuotas) ||
-            numCuotas < 1 ||
+            numCuotas === null ||
             numCuotas > 365
         ) {
             return res.status(400).json({
@@ -156,18 +303,14 @@ const crearCreditoController = async (req, res) => {
             });
         }
 
-        // Validar periodicidad
-        if (
-            !PERIODICIDADES_VALIDAS.includes(
-                periodicidad
-            )
-        ) {
+        // 8. Validar periodicidad
+        if (!PERIODICIDADES_VALIDAS.includes(periodicidad)) {
             return res.status(400).json({
                 message: `periodicidad debe ser: ${PERIODICIDADES_VALIDAS.join(', ')}`
             });
         }
 
-        // Validar fecha de desembolso
+        // 9. Validar fecha de desembolso
         if (
             typeof fecha_desembolso !== 'string' ||
             !esFechaValida(fecha_desembolso)
@@ -177,49 +320,22 @@ const crearCreditoController = async (req, res) => {
             });
         }
 
-        // Obtener cliente según el rol
-        const cliente = req.user.rol === 'admin'
-            ? await obtenerClientePorId(clienteId)
-            : await obtenerClientePorIdYCobrador(
-                clienteId,
-                req.user.id
-            );
-
-        if (!cliente) {
-            return res.status(400).json({
-                message: 'El cliente no existe o no ha sido encontrado'
-            });
-        }
-
-        const rutaId = cliente.ruta_id;
-
-        // Calcular cuotas con precisión monetaria
-        const cuotas = calcularCuotas({
+        // 10. Ejecutar operación transaccional
+        const resultado = await crearCredito({
+            clienteId,
+            usuarioId: req.user.id,
             monto: montoNormalizado,
             tasaInteres: tasaNormalizada,
             numCuotas,
             periodicidad,
-            fechaDesembolso: fecha_desembolso
+            fechaDesembolso: fecha_desembolso,
+            idempotencyKey
         });
 
-        // Crear crédito y cuotas
-        // Las protecciones financieras se mantienen
-        // dentro de la transacción del modelo
-        const credito = await crearCredito(
-            {
-                clienteId,
-                rutaId,
-                usuarioId: req.user.id,
-                monto: montoNormalizado,
-                tasaInteres: tasaNormalizada,
-                numCuotas,
-                periodicidad,
-                fechaDesembolso: fecha_desembolso
-            },
-            cuotas
-        );
-
-        return res.status(201).json(credito);
+        // 11. Diferenciar creación y recuperación
+        return res
+            .status(resultado.reutilizado ? 200 : 201)
+            .json(resultado.credito);
 
     } catch (error) {
 
@@ -234,6 +350,23 @@ const crearCreditoController = async (req, res) => {
         if (error.code === '23503') {
             return res.status(400).json({
                 message: 'Alguna referencia indicada no existe'
+            });
+        }
+
+        // Violación de unicidad
+        if (error.code === '23505') {
+
+            if (
+                error.constraint ===
+                'uq_creditos_usuario_idempotency'
+            ) {
+                return res.status(409).json({
+                    message: 'Conflicto de idempotencia. Reintenta utilizando la misma clave'
+                });
+            }
+
+            return res.status(409).json({
+                message: 'La operación genera un registro duplicado'
             });
         }
 
@@ -257,7 +390,7 @@ const crearCreditoController = async (req, res) => {
             error.code === '40001'
         ) {
             return res.status(409).json({
-                message: 'Conflicto concurrente. Intenta nuevamente'
+                message: 'Conflicto concurrente. Intenta nuevamente utilizando la misma clave'
             });
         }
 
@@ -273,6 +406,107 @@ const crearCreditoController = async (req, res) => {
     }
 
 };
+
+
+
+// Verificar una operación de crédito pendiente en QA
+const verificarOperacionCreditoController = async (
+    req,
+    res
+) => {
+
+    // Evitar respuestas almacenadas en caché
+    res.set('Cache-Control', 'no-store');
+
+    try {
+
+        // Restringir al entorno de desarrollo
+        if (process.env.NODE_ENV !== 'development') {
+
+            return res.status(403).json({
+
+                message:
+                    'Verificación de operaciones QA no disponible'
+
+            });
+
+        }
+
+
+        // Validar UUID recibido como parámetro
+        const idempotencyKey =
+            validarClaveIdempotencia(
+
+                req.params.idempotencyKey
+
+            );
+
+
+        // Consultar utilizando el usuario autenticado
+        const credito =
+            await verificarOperacionCredito({
+
+                usuarioId: req.user.id,
+
+                idempotencyKey
+
+            });
+
+
+        // No revelar operaciones fuera del alcance
+        if (!credito) {
+
+            return res.status(200).json({
+
+                estado: 'no_verificable'
+
+            });
+
+        }
+
+
+        // Confirmar existencia del registro
+        return res.status(200).json({
+
+            estado: 'registrada',
+
+            credito
+
+        });
+
+
+    } catch (error) {
+
+        if (error instanceof ErrorNegocio) {
+
+            return res.status(error.status).json({
+
+                message: error.message
+
+            });
+
+        }
+
+
+        console.error(
+
+            'Error al verificar operación de crédito:',
+
+            error
+
+        );
+
+
+        return res.status(500).json({
+
+            message: 'Error interno del servidor'
+
+        });
+
+    }
+
+};
+
 
 
 // Listar créditos según el rol
@@ -430,5 +664,7 @@ module.exports = {
     crearCreditoController,
     listarCreditosController,
     obtenerCreditoController,
-    anularCreditoController
+    anularCreditoController,
+    vistaPreviaCreditoController,
+    verificarOperacionCreditoController
 };

@@ -35,19 +35,21 @@ const {
 } = require('../utils/transacciones');
 
 
-// Validar y bloquear contexto del crédito
-const validarRutaParaCredito = async (
-    datos,
+const {
+    validarClaveIdempotencia
+} = require('../utils/idempotencia');
+
+const {
+    calcularCuotas
+} = require('../utils/calcularCuotas');
+
+
+
+const validarUsuarioParaCredito = async (
+    usuarioId,
     client
 ) => {
 
-    const {
-        rutaId,
-        usuarioId,
-        clienteId
-    } = datos;
-
-    // Bloquear usuario
     const usuario =
         await obtenerUsuarioParaActualizar(
             usuarioId,
@@ -55,18 +57,40 @@ const validarRutaParaCredito = async (
         );
 
     if (!usuario || !usuario.activo) {
+
         throw new ErrorNegocio(
             'Usuario no autorizado',
             401
         );
+
     }
 
     if (!['admin', 'cobrador'].includes(usuario.rol)) {
+
         throw new ErrorNegocio(
             'No tienes permisos para crear créditos',
             403
         );
+
     }
+
+    return usuario;
+
+};
+
+
+
+// Validar y bloquear contexto del crédito
+const validarRutaParaCredito = async (
+    datos,
+    client,
+    usuario
+) => {
+
+    const {
+        rutaId,
+        clienteId
+    } = datos;
 
     // Bloquear ruta
     const ruta = await obtenerRutaParaActualizar(
@@ -127,12 +151,137 @@ const validarRutaParaCredito = async (
 };
 
 
+
+const obtenerCreditoPorIdempotencia = async (
+    usuarioId,
+    idempotencyKey,
+    client
+) => {
+
+    const result = await client.query(
+
+        `SELECT
+            id,
+            cliente_id,
+            ruta_id,
+            usuario_id,
+            monto::text AS monto,
+            tasa_interes::text AS tasa_interes,
+            num_cuotas,
+            periodicidad,
+            TO_CHAR(
+                fecha_desembolso,
+                'YYYY-MM-DD'
+            ) AS fecha_desembolso,
+            estado
+
+        FROM creditos
+
+        WHERE usuario_id = $1
+          AND idempotency_key = $2`,
+
+        [
+            usuarioId,
+            idempotencyKey
+        ]
+
+    );
+
+    return result.rows[0] ?? null;
+
+};
+
+
+
+// Comparar los datos originales de la operación
+const compararDatosIdempotencia = (credito, datos) => {
+
+    const coincide =
+        credito.cliente_id === datos.clienteId &&
+        aCentavos(credito.monto) === aCentavos(datos.monto) &&
+        aCentavos(credito.tasa_interes) === aCentavos(datos.tasaInteres) &&
+        credito.num_cuotas === datos.numCuotas &&
+        credito.periodicidad === datos.periodicidad &&
+        credito.fecha_desembolso === datos.fechaDesembolso;
+
+    if (!coincide) {
+        throw new ErrorNegocio(
+            'La clave de idempotencia ya fue utilizada con datos diferentes',
+            409
+        );
+    }
+
+};
+
+
+// Recuperar una operación existente
+const recuperarCreditoIdempotente = async (
+    existente,
+    datos,
+    usuario,
+    client
+) => {
+
+    const ruta = await obtenerRutaParaActualizar(
+        existente.ruta_id,
+        client
+    );
+
+    if (
+        !ruta ||
+        (
+            usuario.rol === 'cobrador' &&
+            ruta.cobrador_id !== usuario.id
+        )
+    ) {
+        throw new ErrorNegocio(
+            'Crédito no encontrado',
+            404
+        );
+    }
+
+    // Consultar nuevamente después de bloquear la ruta
+    const credito = await obtenerCreditoPorIdempotencia(
+        usuario.id,
+        datos.idempotencyKey,
+        client
+    );
+
+    if (!credito) {
+        throw new ErrorNegocio(
+            'Crédito no encontrado',
+            404
+        );
+    }
+
+    compararDatosIdempotencia(credito, datos);
+
+    const cuotasResult = await client.query(
+        `SELECT *
+         FROM cuotas
+         WHERE credito_id = $1
+         ORDER BY numero_cuota`,
+        [credito.id]
+    );
+
+    return {
+        credito: {
+            ...credito,
+            cuotas: cuotasResult.rows
+        },
+        reutilizado: true
+    };
+
+};
+
+
 // Crear crédito y cuotas
-const crearCredito = async (datos, cuotas) => {
+
+// Crear crédito y cuotas con idempotencia
+const crearCredito = async (datos) => {
 
     const {
         clienteId,
-        rutaId,
         usuarioId,
         monto,
         tasaInteres,
@@ -141,17 +290,73 @@ const crearCredito = async (datos, cuotas) => {
         fechaDesembolso
     } = datos;
 
+    // Validar y normalizar clave de idempotencia
+    const idempotencyKey = validarClaveIdempotencia(
+        datos.idempotencyKey
+    );
+
     return ejecutarTransaccion(async (client) => {
 
-        // Validar y bloquear registros
-        await validarRutaParaCredito(
-            datos,
+        // 1. Bloquear y validar usuario
+        const usuario = await validarUsuarioParaCredito(
+            usuarioId,
             client
+        );
+
+        // 2. Buscar una operación previamente registrada
+        const existente = await obtenerCreditoPorIdempotencia(
+            usuarioId,
+            idempotencyKey,
+            client
+        );
+
+        // 3. Recuperar operación existente
+        if (existente) {
+
+            return recuperarCreditoIdempotente(
+                existente,
+                {
+                    ...datos,
+                    idempotencyKey
+                },
+                usuario,
+                client
+            );
+
+        }
+
+        // 4. Consultar la ruta actual del cliente
+        const clienteResult = await client.query(
+            `SELECT id, ruta_id
+             FROM clientes
+             WHERE id = $1`,
+            [clienteId]
+        );
+
+        const cliente = clienteResult.rows[0];
+
+        if (!cliente) {
+            throw new ErrorNegocio(
+                'Cliente no encontrado',
+                404
+            );
+        }
+
+        const rutaId = cliente.ruta_id;
+
+        // 5. Validar y bloquear ruta y cliente
+        await validarRutaParaCredito(
+            {
+                ...datos,
+                rutaId
+            },
+            client,
+            usuario
         );
 
         const fechaOperacion = hoyColombia();
 
-        // Validar fecha de desembolso
+        // 6. Validar fecha de desembolso
         if (
             typeof fechaDesembolso !== 'string' ||
             !esFechaValida(fechaDesembolso)
@@ -170,7 +375,7 @@ const crearCredito = async (datos, cuotas) => {
             );
         }
 
-        // Proteger cierres contables vigentes
+        // 7. Proteger cierres contables vigentes
         if (await existenCierresDesdeFecha(
             rutaId,
             fechaDesembolso,
@@ -182,11 +387,11 @@ const crearCredito = async (datos, cuotas) => {
             );
         }
 
-        // Validar monto
+        // 8. Validar monto
         const montoCentavos =
             validarMontoPositivo(monto);
 
-        // RF-05: Obtener saldo mínimo histórico
+        // 9. RF-05: Obtener saldo mínimo histórico
         const saldoMinimo =
             await obtenerSaldoMinimoDesdeFecha(
                 rutaId,
@@ -205,7 +410,16 @@ const crearCredito = async (datos, cuotas) => {
             );
         }
 
-        // Registrar crédito
+        // 10. Calcular cuotas con precisión monetaria
+        const cuotas = calcularCuotas({
+            monto: aTexto(montoCentavos),
+            tasaInteres,
+            numCuotas,
+            periodicidad,
+            fechaDesembolso
+        });
+
+        // 11. Registrar crédito y clave de idempotencia
         const creditoResult = await client.query(
             `INSERT INTO creditos
             (
@@ -217,19 +431,20 @@ const crearCredito = async (datos, cuotas) => {
                 num_cuotas,
                 periodicidad,
                 fecha_desembolso,
-                estado
+                estado,
+                idempotency_key
             )
             VALUES (
                 $1, $2, $3, $4, $5,
-                $6, $7, $8, 'activo'
+                $6, $7, $8, 'activo', $9
             )
             RETURNING
                 id,
                 cliente_id,
                 ruta_id,
                 usuario_id,
-                monto,
-                tasa_interes,
+                monto::text AS monto,
+                tasa_interes::text AS tasa_interes,
                 num_cuotas,
                 periodicidad,
                 TO_CHAR(
@@ -245,7 +460,8 @@ const crearCredito = async (datos, cuotas) => {
                 tasaInteres,
                 numCuotas,
                 periodicidad,
-                fechaDesembolso
+                fechaDesembolso,
+                idempotencyKey
             ]
         );
 
@@ -260,7 +476,7 @@ const crearCredito = async (datos, cuotas) => {
 
         const cuotasGuardadas = [];
 
-        // Registrar cuotas
+        // 12. Registrar cuotas dentro de la misma transacción
         for (const cuota of cuotas) {
 
             const cuotaResult = await client.query(
@@ -298,12 +514,76 @@ const crearCredito = async (datos, cuotas) => {
 
         }
 
+        // 13. Retornar resultado de una nueva operación
         return {
-            ...credito,
-            cuotas: cuotasGuardadas
+            credito: {
+                ...credito,
+                cuotas: cuotasGuardadas
+            },
+            reutilizado: false
         };
 
     });
+
+};
+
+
+
+
+// Verificar una operación registrada sin modificar datos
+const verificarOperacionCredito = async ({
+    usuarioId,
+    idempotencyKey
+}) => {
+
+    const clave = validarClaveIdempotencia(
+        idempotencyKey
+    );
+
+    const result = await pool.query(
+
+        `SELECT
+            cr.id,
+            cr.cliente_id,
+            cr.monto::text AS monto,
+            cr.tasa_interes::text AS tasa_interes,
+            cr.num_cuotas,
+            cr.periodicidad,
+            TO_CHAR(
+                cr.fecha_desembolso,
+                'YYYY-MM-DD'
+            ) AS fecha_desembolso
+
+        FROM creditos cr
+
+        JOIN rutas r
+            ON r.id = cr.ruta_id
+
+        JOIN usuarios u
+            ON u.id = cr.usuario_id
+
+        WHERE cr.usuario_id = $1
+
+          AND cr.idempotency_key = $2
+
+          AND u.activo = TRUE
+
+          AND (
+              u.rol = 'admin'
+              OR (
+                  u.rol = 'cobrador'
+                  AND r.cobrador_id = u.id
+              )
+          )`,
+
+        [
+            usuarioId,
+            clave
+        ]
+
+    );
+
+    return result.rows[0] ?? null;
 
 };
 
@@ -620,6 +900,7 @@ const anularCredito = async (
 };
 
 
+
 module.exports = {
     crearCredito,
     listarCreditos,
@@ -631,5 +912,7 @@ module.exports = {
     obtenerRutaDeCredito,
     obtenerCreditoParaActualizar,
     tienePagosAsociados,
-    anularCredito
+    anularCredito,
+    verificarOperacionCredito
 };
+

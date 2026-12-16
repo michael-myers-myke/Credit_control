@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 
 import { Plus } from 'lucide-react'
 
@@ -43,11 +43,33 @@ import { useClientesFilters } from
 import { CreditoFormModal } from
     '../../creditos/components/CreditoFormModal'
 
+import {
+    obtenerOperacionPendiente,
+    obtenerStorageKey
+} from '../../creditos/utils/creditoOperacionStorage'
+
+import {
+    CREDITOS_REGISTRO_QA_MODE,
+    CREDITOS_PREVIEW_QA_MODE
+} from '../../creditos/utils/creditoConfig'
+
+
 
 export const ClientesPage = () => {
 
-    // 1. Obtener usuario autenticado
     const { usuario } = useAuth()
+
+    return (
+        <ClientesPageContent
+            key={usuario?.id ?? 'sin-sesion'}
+            usuario={usuario}
+        />
+    )
+
+}
+
+const ClientesPageContent = ({ usuario }) => {
+
 
     const canManage =
         usuario?.rol === 'admin' ||
@@ -118,6 +140,163 @@ export const ClientesPage = () => {
 
     const [clienteCredito, setClienteCredito] =
         useState(null)
+
+
+    const [operacionRecuperada, setOperacionRecuperada] =
+        useState(null)
+
+    const [errorRecuperacion, setErrorRecuperacion] =
+        useState(null)
+
+    const [estadoOperacion, setEstadoOperacion] =
+        useState(() => {
+
+            if (
+                !import.meta.env.DEV ||
+                !Number.isInteger(usuario?.id)
+            ) {
+
+                return {
+                    pendiente: null,
+                    error: null
+                }
+
+            }
+
+            try {
+
+                return {
+
+                    pendiente:
+                        obtenerOperacionPendiente(usuario.id),
+
+                    error: null
+
+                }
+
+            } catch (error) {
+
+                return {
+
+                    pendiente: null,
+
+                    error: error.message
+
+                }
+
+            }
+
+        })
+
+    // Sincronizar operaciones pendientes entre pestañas
+    useEffect(() => {
+
+        if (
+            !import.meta.env.DEV ||
+            !Number.isInteger(usuario?.id)
+        ) return
+
+
+        const storageKey =
+            obtenerStorageKey(usuario.id)
+
+
+        const sincronizarOperacion = () => {
+
+            try {
+
+                setEstadoOperacion({
+
+                    pendiente:
+                        obtenerOperacionPendiente(usuario.id),
+
+                    error: null
+
+                })
+
+            } catch (error) {
+
+                setEstadoOperacion({
+
+                    pendiente: null,
+
+                    error: error.message
+
+                })
+
+            }
+
+        }
+
+
+        // Cambios realizados desde otra pestaña
+        const handleStorage = event => {
+
+            if (
+                event.storageArea === localStorage &&
+                (
+                    event.key === storageKey ||
+                    event.key === null
+                )
+            ) {
+
+                sincronizarOperacion()
+
+            }
+
+        }
+
+
+        // Cambios realizados desde esta pestaña
+        const handleOperacionLocal = event => {
+
+            if (
+                event.detail?.storageKey === storageKey
+            ) {
+
+                sincronizarOperacion()
+
+            }
+
+        }
+
+
+        window.addEventListener(
+            'storage',
+            handleStorage
+        )
+
+        window.addEventListener(
+            'creditos:operacion-pendiente',
+            handleOperacionLocal
+        )
+
+        window.addEventListener(
+            'focus',
+            sincronizarOperacion
+        )
+
+
+        return () => {
+
+            window.removeEventListener(
+                'storage',
+                handleStorage
+            )
+
+            window.removeEventListener(
+                'creditos:operacion-pendiente',
+                handleOperacionLocal
+            )
+
+            window.removeEventListener(
+                'focus',
+                sincronizarOperacion
+            )
+
+        }
+
+    }, [usuario?.id])
 
     // Verificar filtros activos
     const hasFilters =
@@ -242,6 +421,49 @@ export const ClientesPage = () => {
     }
 
 
+    const actualizarOperacionPendiente = () => {
+
+        try {
+
+            const pendiente =
+                obtenerOperacionPendiente(usuario.id)
+
+            setEstadoOperacion({
+
+                pendiente,
+
+                error: null
+
+            })
+
+            return {
+
+                pendiente,
+
+                error: null
+
+            }
+
+        } catch (error) {
+
+            const resultado = {
+
+                pendiente: null,
+
+                error: error.message
+
+            }
+
+            setEstadoOperacion(resultado)
+
+            return resultado
+
+        }
+
+    }
+
+
+
 
     // Abrir modal de crédito
 
@@ -253,19 +475,97 @@ export const ClientesPage = () => {
             !Number.isInteger(cliente?.id) ||
             cliente.id <= 0 ||
             cliente.id > 2147483647
-        ) {
+        ) return
+
+        if (cliente.ruta_activa !== true) return
+
+        if (
+            isModalOpen ||
+            clienteDetalleId !== null ||
+            clienteCredito !== null
+        ) return
+
+
+        // Comprobar almacenamiento antes de abrir
+        // una nueva operación.
+        if (import.meta.env.DEV) {
+
+            const estado =
+                actualizarOperacionPendiente()
+
+            if (estado.error || estado.pendiente) {
+
+                return
+
+            }
+
+        }
+
+        setErrorRecuperacion(null)
+
+        setOperacionRecuperada(null)
+
+        setClienteCredito(cliente)
+
+    }
+
+
+
+
+    const handleRecuperarCredito = () => {
+
+        if (!canManage) return
+
+        if (
+            !CREDITOS_REGISTRO_QA_MODE ||
+            !CREDITOS_PREVIEW_QA_MODE
+        ) return
+
+        if (
+            isModalOpen ||
+            clienteDetalleId !== null ||
+            clienteCredito !== null
+        ) return
+
+        setErrorRecuperacion(null)
+
+        const estado =
+            actualizarOperacionPendiente()
+
+        if (estado.error || !estado.pendiente) return
+
+        const pendiente = estado.pendiente
+
+
+        // Buscar cliente dentro del listado autorizado
+        const cliente = clientes.find(
+
+            item => item.id === pendiente.datos.cliente_id
+
+        )
+
+        if (!cliente) {
+
+            setErrorRecuperacion(
+
+                'El cliente de la operación pendiente no está disponible en tu listado actual. Verifica tus permisos antes de continuar.'
+
+            )
 
             return
 
         }
 
-        if (cliente.ruta_activa !== true) return
 
-        if (isModalOpen || clienteDetalleId !== null) return
+        // No exigir una ruta activa para recuperar.
+        // El backend verificará los permisos y el estado.
+
+        setOperacionRecuperada(pendiente)
 
         setClienteCredito(cliente)
 
     }
+
 
 
     // Cerrar modal de crédito
@@ -273,6 +573,16 @@ export const ClientesPage = () => {
     const handleCerrarCredito = () => {
 
         setClienteCredito(null)
+
+        setOperacionRecuperada(null)
+
+        setErrorRecuperacion(null)
+
+        if (import.meta.env.DEV) {
+
+            actualizarOperacionPendiente()
+
+        }
 
     }
 
@@ -315,6 +625,114 @@ export const ClientesPage = () => {
                 }
 
             />
+
+
+
+            {/* Operación de crédito pendiente */}
+
+            {canManage &&
+                import.meta.env.DEV &&
+                (
+                    estadoOperacion.pendiente ||
+                    estadoOperacion.error
+                ) && (
+
+                    <section className="
+            rounded-card
+            border border-warning/20
+            bg-warning/5
+            p-4 space-y-3
+        ">
+
+                        <div>
+
+                            <h3 className="
+                    text-sm font-semibold text-warning
+                ">
+
+                                {estadoOperacion.error
+
+                                    ? 'Error de almacenamiento QA'
+
+                                    : 'Operación de crédito pendiente'
+
+                                }
+
+                            </h3>
+
+                            <p className="
+                    mt-1 text-sm text-muted
+                ">
+
+                                {estadoOperacion.error ||
+
+                                    'Existe una operación anterior sin resolver. Recupérala antes de iniciar un nuevo registro.'
+
+                                }
+
+                            </p>
+
+                        </div>
+
+                        {estadoOperacion.pendiente && (
+
+                            <>
+
+                                <p className="text-xs text-muted">
+
+                                    Cliente #{
+                                        estadoOperacion.pendiente
+                                            .datos.cliente_id
+                                    }
+
+                                </p>
+
+                                <Button
+
+                                    type="button"
+
+                                    variant="secondary"
+
+                                    disabled={
+                                        !CREDITOS_REGISTRO_QA_MODE ||
+                                        !CREDITOS_PREVIEW_QA_MODE ||
+                                        isPending ||
+                                        isError ||
+                                        isModalOpen ||
+                                        clienteDetalleId !== null ||
+                                        clienteCredito !== null
+                                    }
+
+                                    onClick={handleRecuperarCredito}
+
+                                >
+
+                                    Recuperar operación
+
+                                </Button>
+
+                            </>
+
+                        )}
+
+                        {errorRecuperacion && (
+
+                            <p
+                                role="alert"
+                                className="text-xs text-danger"
+                            >
+
+                                {errorRecuperacion}
+
+                            </p>
+
+                        )}
+
+                    </section>
+
+                )
+            }
+
 
 
             {/* Manejo de errores */}
@@ -495,11 +913,13 @@ export const ClientesPage = () => {
 
                 <CreditoFormModal
 
-                    key={clienteCredito.id}
+                    key={`${usuario.id}:${clienteCredito.id}`}
 
                     isOpen={true}
 
                     cliente={clienteCredito}
+
+                    operacionRecuperada={operacionRecuperada}
 
                     onClose={handleCerrarCredito}
 

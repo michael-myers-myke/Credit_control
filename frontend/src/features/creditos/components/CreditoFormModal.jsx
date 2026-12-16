@@ -12,7 +12,8 @@ import {
     ArrowLeft,
     Info,
     CircleCheck,
-    CircleAlert
+    CircleAlert,
+    Search
 } from 'lucide-react'
 
 import {
@@ -33,14 +34,20 @@ import { CreditoStepper } from './CreditoStepper'
 import { CreditoPreview } from './CreditoPreview'
 
 import {
-    useCrearCreditoSimulado
+    useCrearCreditoSimulado,
+    useVistaPreviaCredito,
+    useRegistrarCreditoQA,
+    useVerificarOperacionCredito
 } from '../hooks/useCreditoMutations'
 
-
 import {
-    obtenerMensajeErrorCredito
+    obtenerMensajeErrorCredito,
+    clasificarErrorOperacionCredito
 } from '../utils/creditoErrors'
 
+import {
+    construirCreditoPayload
+} from '../utils/creditoPayload'
 
 import {
     creditoPreviewFixtures
@@ -48,92 +55,222 @@ import {
 
 import {
     CREDITOS_DEMO_MODE,
-    CREDITOS_QA_CONFIG
+    CREDITOS_QA_CONFIG,
+    CREDITOS_PREVIEW_QA_MODE,
+    CREDITOS_REGISTRO_QA_MODE
 } from '../utils/creditoConfig'
+
+
+import { useAuth } from '../../../hooks/useAuth'
+
+import {
+    obtenerOperacionPendiente,
+    guardarOperacionPendiente,
+    eliminarOperacionPendiente,
+    ejecutarConBloqueoOperacion
+} from '../utils/creditoOperacionStorage'
+
+import {
+    validarIdentidadSolicitud
+} from '../../../api/axiosClient'
+
+import { useQueryClient } from '@tanstack/react-query'
+
+import { toast } from 'sonner'
+
 
 // Opciones de periodicidad
 
 const periodicidadOptions = [
-
     {
         value: '',
         label: 'Selecciona una periodicidad'
     },
-
     {
         value: 'semanal',
         label: 'Semanal'
     },
-
     {
         value: 'quincenal',
         label: 'Quincenal'
     }
-
 ]
 
 
-
-
 export const CreditoFormModal = ({
-
     isOpen = false,
     onClose,
-    cliente
-
+    cliente,
+    operacionRecuperada = null
 }) => {
 
-    // 1. Estados del formulario
+    const { usuario } = useAuth()
 
-    const [currentStep, setCurrentStep] = useState(1)
+    // 1. Estados del formulario
+    const [currentStep, setCurrentStep] = useState(operacionRecuperada ? 2 : 1)
 
     const [datosValidados, setDatosValidados] =
-        useState(null)
+        useState(operacionRecuperada?.datos ?? null)
 
-
-    // 2. Bloqueo inmediato de envíos duplicados
-
+    // Bloqueo inmediato de solicitudes duplicadas
     const submittingRef = useRef(false)
 
 
-    // 3. Mutación simulada
+    // Conservar UUID y payload de la operación
+    const operacionRef = useRef(operacionRecuperada)
 
-    const crearCreditoMutation =
-        useCrearCreditoSimulado()
 
+    // Controlar visualmente una operación iniciada
+    const [operacionIniciada, setOperacionIniciada] =
+        useState(Boolean(operacionRecuperada))
+
+
+    // Errores locales al preparar la operación
+    const [errorOperacion, setErrorOperacion] =
+        useState(null)
+
+
+
+    const queryClient = useQueryClient()
+
+
+    // Resultado de la verificación manual
+    const [resultadoVerificacion, setResultadoVerificacion] =
+        useState(null)
+
+
+    // Crédito confirmado mediante consulta GET
+    const [creditoVerificado, setCreditoVerificado] =
+        useState(null)
+
+
+    // Bloqueo inmediato tras resolver la operación
+    const operacionResueltaRef = useRef(false)
+
+    const [registroValidado, setRegistroValidado] =
+        useState(null)
+
+    const [procesandoOperacion, setProcesandoOperacion] =
+        useState(false)
+
+
+    // Mutación de verificación
     const {
 
+        mutateAsync: verificarOperacion,
+
+        isPending: isVerificando,
+
+        reset: resetVerificacion
+
+    } = useVerificarOperacionCredito()
+
+    // 3. Mutación de vista previa HTTP
+
+    const vistaPreviaMutation = useVistaPreviaCredito()
+
+    const {
+        mutateAsync: solicitarVistaPrevia,
+        isPending: isPreviewPending,
+        isError: isPreviewError,
+        error: previewError,
+        data: previewData,
+        reset: resetPreview
+    } = vistaPreviaMutation
+
+
+    // 4. Mutaciones de registro
+
+    const registroDemoMutation =
+        useCrearCreditoSimulado()
+
+    const registroQAMutation =
+        useRegistrarCreditoQA()
+
+
+    // 5. Determinar el modo de registro
+
+    const registroQAActivo =
+        CREDITOS_REGISTRO_QA_MODE &&
+        CREDITOS_PREVIEW_QA_MODE
+
+    const registroDemoActivo =
+        CREDITOS_DEMO_MODE &&
+        !CREDITOS_PREVIEW_QA_MODE &&
+        !operacionIniciada
+
+    const registroHabilitado =
+        registroQAActivo || registroDemoActivo
+
+
+    // 6. Seleccionar la mutación correspondiente
+
+    const crearCreditoMutation = registroQAActivo
+
+        ? registroQAMutation
+
+        : registroDemoMutation
+
+
+    const {
         mutateAsync,
-
         isPending,
-
         isSuccess,
-
         isError,
-
         error,
-
         reset: resetMutation
-
     } = crearCreditoMutation
 
 
-    // 4. Configuración de React Hook Form
+    // 7. Estado general de procesamiento
+
+    // Estado general de procesamiento
+
+    const registroConfirmado = registroQAActivo
+
+        ? registroValidado !== null ||
+        creditoVerificado !== null
+
+        : registroDemoActivo && isSuccess
+
+    const isBusy =
+        isPending ||
+        isPreviewPending ||
+        isVerificando ||
+        procesandoOperacion
+
+    // mientras su resultado no esté confirmado
+    const operacionSinResolver =
+        operacionIniciada &&
+        !registroConfirmado
+
+
+    // Impedir editar una operación iniciada o completada
+    const bloquearEdicion =
+        isBusy ||
+        operacionIniciada ||
+        registroConfirmado
+
+
+    // Impedir cerrar una operación sin resolver
+    const bloquearCierre = isBusy
+
+
+    const creditoConfirmado =
+        creditoVerificado ??
+        registroValidado?.credito ??
+        null
+
+    // 8. Configuración de React Hook Form
 
     const {
-
         register,
-
         control,
-
         handleSubmit,
-
         reset,
-
         formState: {
             errors
         }
-
     } = useForm({
 
         resolver: zodResolver(creditoSchema),
@@ -149,15 +286,44 @@ export const CreditoFormModal = ({
     })
 
 
-    // 5. Cerrar y limpiar formulario
+    // 9. Cerrar y limpiar formulario
+
+
+    // Cerrar y limpiar formulario
+
 
     const handleClose = () => {
 
-        if (isPending || submittingRef.current) return
+        if (
+            bloquearCierre ||
+            submittingRef.current
+        ) return
+
+
+        // No eliminar operaciones pendientes
+        // únicamente por cerrar el formulario.
+
+        operacionRef.current = null
+
+        operacionResueltaRef.current = false
+
+        setOperacionIniciada(false)
+
+        setErrorOperacion(null)
+
+        setResultadoVerificacion(null)
+
+        setCreditoVerificado(null)
+
+        setRegistroValidado(null)
 
         reset(creditoDefaultValues)
 
         resetMutation()
+
+        resetPreview()
+
+        resetVerificacion()
 
         setDatosValidados(null)
 
@@ -168,26 +334,87 @@ export const CreditoFormModal = ({
     }
 
 
-    // 6. Avanzar después de validar
 
-    const onSubmit = datos => {
+
+
+    // 10. Procesar formulario validado
+
+    const onSubmit = async datos => {
+
+        if (!cliente || currentStep !== 1) return
+
+        if (isBusy || submittingRef.current) return
+
+        submittingRef.current = true
 
         resetMutation()
 
-        setDatosValidados(datos)
+        resetPreview()
 
-        setCurrentStep(2)
+        setDatosValidados(null)
+
+        try {
+
+            // Solicitar vista previa HTTP
+
+            if (CREDITOS_PREVIEW_QA_MODE) {
+
+                const payload = construirCreditoPayload({
+
+                    clienteId: cliente.id,
+
+                    datos
+
+                })
+
+                await solicitarVistaPrevia(payload)
+
+            }
+
+
+            // Avanzar únicamente si no hubo errores
+
+            setDatosValidados(datos)
+
+            setCurrentStep(2)
+
+        } catch {
+
+            // TanStack Query administra el error.
+            // El usuario permanece en el primer paso.
+
+        } finally {
+
+            submittingRef.current = false
+
+        }
 
     }
 
 
-    // 7. Regresar al formulario
+    // 11. Regresar al formulario
 
+
+    // Regresar al formulario
     const handleBack = () => {
 
-        if (isPending || submittingRef.current) return
+        if (
+            bloquearEdicion ||
+            submittingRef.current ||
+            operacionRef.current
+        ) return
 
         resetMutation()
+
+        resetPreview()
+
+        resetVerificacion()
+
+        setResultadoVerificacion(null)
+
+        setCreditoVerificado(null)
+
+        setErrorOperacion(null)
 
         setDatosValidados(null)
 
@@ -196,11 +423,16 @@ export const CreditoFormModal = ({
     }
 
 
-    // 8. Controlar el envío del formulario
+
+    // 12. Controlar el envío del formulario
 
     const handleFormSubmit = event => {
 
-        if (currentStep !== 1) {
+        if (
+            currentStep !== 1 ||
+            isBusy ||
+            submittingRef.current
+        ) {
 
             event.preventDefault()
 
@@ -213,47 +445,497 @@ export const CreditoFormModal = ({
     }
 
 
-    // 9. Ejecutar exclusivamente la simulación
-
-    const handleConfirmar = async () => {
-
-        if (!CREDITOS_DEMO_MODE) return
-
-        if (currentStep !== 2) return
-
-        if (!datosValidados || !cliente) return
-
-        if (isPending || isSuccess) return
-
-        if (submittingRef.current) return
+    // 13. Confirmar exclusivamente el registro de prueba
 
 
-        submittingRef.current = true
+
+    // Comprobar que la operación local sigue siendo la misma
+    const validarOperacionActual = operacion => {
+
+        if (
+            operacion.usuarioId !== usuario?.id ||
+            operacion.datos.cliente_id !== cliente?.id
+        ) {
+
+            throw new Error(
+                'La operación no pertenece al contexto actual.'
+            )
+
+        }
 
 
-        try {
+        validarIdentidadSolicitud(
+            operacion.usuarioId
+        )
 
-            await mutateAsync({
 
-                escenario: CREDITOS_QA_CONFIG.escenarioRegistro
+        const pendiente =
+            obtenerOperacionPendiente(
+                operacion.usuarioId
+            )
 
-            })
 
-        } catch {
+        if (
+            !pendiente ||
+            pendiente.idempotencyKey !==
+            operacion.idempotencyKey ||
+            JSON.stringify(pendiente.datos) !==
+            JSON.stringify(operacion.datos)
+        ) {
 
-            // TanStack Query administra el error.
-            // Se mostrará dentro del modal.
-
-        } finally {
-
-            submittingRef.current = false
+            throw new Error(
+                'La operación pendiente cambió. Cierra el formulario y vuelve a consultarla.'
+            )
 
         }
 
     }
 
 
-    // 10. Verificar cliente seleccionado
+    // Actualizar las consultas afectadas
+    const actualizarConsultasCredito = () => {
+
+        void Promise.allSettled([
+
+            queryClient.invalidateQueries({
+
+                queryKey: ['creditos']
+
+            }),
+
+            queryClient.invalidateQueries({
+
+                queryKey: ['clientes']
+
+            })
+
+        ])
+
+    }
+
+
+    // Resolver únicamente la operación confirmada
+    const limpiarOperacionConfirmada = operacion => {
+
+        try {
+
+            eliminarOperacionPendiente({
+
+                usuarioId: operacion.usuarioId,
+
+                idempotencyKey:
+                    operacion.idempotencyKey
+
+            })
+
+        } catch {
+
+            setErrorOperacion(
+                'El crédito fue confirmado, pero no se pudo limpiar la operación local.'
+            )
+
+        }
+
+    }
+
+
+    // Confirmar registro con idempotencia
+
+
+    const handleConfirmar = async () => {
+
+        if (!registroHabilitado) return
+
+        if (currentStep !== 2) return
+
+        if (!datosValidados || !cliente) return
+
+        if (
+            isBusy ||
+            registroConfirmado ||
+            operacionResueltaRef.current ||
+            submittingRef.current
+        ) return
+
+
+        if (
+            registroQAActivo &&
+            !operacionRef.current &&
+            !previewData
+        ) return
+
+
+        submittingRef.current = true
+
+        setProcesandoOperacion(true)
+
+        setErrorOperacion(null)
+
+        setResultadoVerificacion(null)
+
+
+        try {
+
+            if (!registroQAActivo) {
+
+                if (operacionRef.current) {
+
+                    throw new Error(
+                        'Una operación pendiente no puede resolverse mediante una simulación.'
+                    )
+
+                }
+
+                await mutateAsync({
+
+                    escenario:
+                        CREDITOS_QA_CONFIG.escenarioRegistro
+
+                })
+
+                return
+
+            }
+
+
+            const usuarioId = usuario?.id
+
+            const tokenOriginal =
+                validarIdentidadSolicitud(usuarioId)
+
+
+            await ejecutarConBloqueoOperacion(
+
+                usuarioId,
+
+                async () => {
+
+                    // Comprobar nuevamente la sesión
+                    if (
+                        validarIdentidadSolicitud(usuarioId) !==
+                        tokenOriginal
+                    ) {
+
+                        throw new Error(
+                            'La sesión cambió antes de iniciar la operación.'
+                        )
+
+                    }
+
+
+                    // Preparar únicamente una operación nueva
+                    if (!operacionRef.current) {
+
+                        const payload =
+                            construirCreditoPayload({
+
+                                clienteId: cliente.id,
+
+                                datos: datosValidados
+
+                            })
+
+
+                        if (
+                            typeof globalThis.crypto?.randomUUID !==
+                            'function'
+                        ) {
+
+                            throw new Error(
+                                'No fue posible generar una clave segura.'
+                            )
+
+                        }
+
+
+                        operacionRef.current =
+                            guardarOperacionPendiente({
+
+                                usuarioId,
+
+                                idempotencyKey:
+                                    globalThis.crypto.randomUUID(),
+
+                                datos: payload
+
+                            })
+
+
+                        setOperacionIniciada(true)
+
+                    }
+
+
+                    const operacion =
+                        operacionRef.current
+
+
+                    validarOperacionActual(operacion)
+
+
+                    const resultado = await mutateAsync({
+
+                        usuarioId: operacion.usuarioId,
+
+                        idempotencyKey:
+                            operacion.idempotencyKey,
+
+                        datos: operacion.datos
+
+                    })
+
+
+                    // Comprobar identidad después de la respuesta
+                    if (
+                        validarIdentidadSolicitud(usuarioId) !==
+                        tokenOriginal
+                    ) {
+
+                        throw new Error(
+                            'La sesión cambió durante el registro. Recupera la operación.'
+                        )
+
+                    }
+
+
+                    validarOperacionActual(operacion)
+
+
+                    // La capa HTTP ya validó el crédito
+                    operacionResueltaRef.current = true
+
+                    setRegistroValidado(resultado)
+
+
+                    limpiarOperacionConfirmada(
+                        operacion
+                    )
+
+
+                    actualizarConsultasCredito()
+
+
+                    toast.success(
+
+                        resultado.reutilizado
+
+                            ? 'Crédito recuperado correctamente.'
+
+                            : 'Crédito registrado correctamente.'
+
+                    )
+
+                }
+
+            )
+
+        } catch (error) {
+
+            if (!error?.isAxiosError) {
+
+                setErrorOperacion(
+
+                    error?.message ||
+                    'No fue posible completar la operación.'
+
+                )
+
+            }
+
+        } finally {
+
+            submittingRef.current = false
+
+            setProcesandoOperacion(false)
+
+        }
+
+    }
+
+
+
+
+
+
+    const handleVerificarOperacion = async () => {
+
+        if (!registroQAActivo) return
+
+        if (!operacionSinResolver) return
+
+        if (
+            isBusy ||
+            registroConfirmado ||
+            submittingRef.current ||
+            operacionResueltaRef.current
+        ) return
+
+
+        const operacion = operacionRef.current
+
+        if (!operacion) return
+
+
+        submittingRef.current = true
+
+        setProcesandoOperacion(true)
+
+        setResultadoVerificacion(null)
+
+        setErrorOperacion(null)
+
+
+        try {
+
+            const usuarioId = operacion.usuarioId
+
+            const tokenOriginal =
+                validarIdentidadSolicitud(usuarioId)
+
+
+            await ejecutarConBloqueoOperacion(
+
+                usuarioId,
+
+                async () => {
+
+                    validarOperacionActual(operacion)
+
+
+                    const resultado =
+                        await verificarOperacion({
+
+                            usuarioId,
+
+                            idempotencyKey:
+                                operacion.idempotencyKey,
+
+                            datos: operacion.datos
+
+                        })
+
+
+                    if (
+                        validarIdentidadSolicitud(usuarioId) !==
+                        tokenOriginal
+                    ) {
+
+                        throw new Error(
+                            'La sesión cambió durante la verificación.'
+                        )
+
+                    }
+
+
+                    validarOperacionActual(operacion)
+
+
+                    if (
+                        resultado.estado === 'no_verificable'
+                    ) {
+
+                        setResultadoVerificacion({
+
+                            tipo: 'advertencia',
+
+                            mensaje:
+                                'No fue posible confirmar la existencia del crédito. La operación continuará pendiente.'
+
+                        })
+
+                        return
+
+                    }
+
+
+                    // El servicio HTTP ya validó el ID
+                    // y los datos del crédito.
+                    operacionResueltaRef.current = true
+
+                    setCreditoVerificado(
+                        resultado.credito
+                    )
+
+                    resetMutation()
+
+
+                    limpiarOperacionConfirmada(
+                        operacion
+                    )
+
+
+                    setResultadoVerificacion({
+
+                        tipo: 'success',
+
+                        mensaje:
+                            'El crédito ya se encuentra registrado. No se generaron nuevos créditos ni cuotas.'
+
+                    })
+
+
+                    actualizarConsultasCredito()
+
+
+                    toast.success(
+                        'Operación verificada correctamente.'
+                    )
+
+                }
+
+            )
+
+        } catch (error) {
+
+            setResultadoVerificacion({
+
+                tipo: 'error',
+
+                mensaje: error?.isAxiosError
+
+                    ? obtenerMensajeErrorCredito(error)
+
+                    : error?.message ||
+                    'No fue posible verificar la operación.'
+
+            })
+
+        } finally {
+
+            submittingRef.current = false
+
+            setProcesandoOperacion(false)
+
+        }
+
+    }
+
+
+
+
+    // 14. Determinar origen de la vista previa
+
+    const preview = CREDITOS_PREVIEW_QA_MODE
+
+        ? previewData ?? null
+
+        : CREDITOS_DEMO_MODE
+
+            ? creditoPreviewFixtures[
+            CREDITOS_QA_CONFIG.escenarioPreview
+            ]
+
+            : null
+
+
+    // 15. Determinar si se muestran fixtures
+
+    const isDemoPreview =
+        CREDITOS_DEMO_MODE &&
+        !CREDITOS_PREVIEW_QA_MODE
+
+
+    // 16. Verificar cliente seleccionado
 
     if (!isOpen || !cliente) return null
 
@@ -266,7 +948,7 @@ export const CreditoFormModal = ({
 
             onClose={handleClose}
 
-            isSubmitting={isPending}
+            isSubmitting={bloquearCierre}
 
             title="Nuevo crédito"
 
@@ -295,9 +977,7 @@ export const CreditoFormModal = ({
                 {/* Indicador de pasos */}
 
                 <CreditoStepper
-
                     currentStep={currentStep}
-
                 />
 
 
@@ -425,9 +1105,15 @@ export const CreditoFormModal = ({
 
                     <>
 
-                        {/* PASO 1 */}
+                        {/* PASO 1: Información del crédito */}
 
-                        <section className="space-y-3">
+                        <fieldset
+
+                            disabled={isBusy}
+
+                            className="min-w-0 space-y-3"
+
+                        >
 
                             <h3 className="
                                 text-sm font-semibold text-text
@@ -528,6 +1214,8 @@ export const CreditoFormModal = ({
                                                     field.onChange
                                                 }
 
+                                                disabled={isBusy}
+
                                             />
 
                                         )}
@@ -583,8 +1271,72 @@ export const CreditoFormModal = ({
 
                             </div>
 
-                        </section>
+                        </fieldset>
 
+
+                        {/* Error de vista previa HTTP */}
+
+                        {isPreviewError && (
+
+                            <div
+
+                                role="alert"
+
+                                className="
+                                    flex items-start gap-2.5
+                                    rounded-control
+                                    border border-danger/20
+                                    bg-danger/5 p-3
+                                "
+
+                            >
+
+                                <CircleAlert
+
+                                    size={19}
+
+                                    className="
+                                        text-danger shrink-0
+                                    "
+
+                                    aria-hidden="true"
+
+                                />
+
+
+                                <div>
+
+                                    <p className="
+                                        text-sm font-medium
+                                        text-danger
+                                    ">
+
+                                        No fue posible obtener
+                                        la vista previa
+
+                                    </p>
+
+                                    <p className="
+                                        mt-1 text-xs text-muted
+                                    ">
+
+                                        {
+                                            obtenerMensajeErrorCredito(
+                                                previewError
+
+                                            )
+                                        }
+
+                                    </p>
+
+                                </div>
+
+                            </div>
+
+                        )}
+
+
+                        {/* Información del formulario */}
 
                         <div className="
                             flex items-start gap-2.5
@@ -621,28 +1373,115 @@ export const CreditoFormModal = ({
 
                     <>
 
-                        {/* PASO 2 */}
-
-                        <CreditoPreview
-
-                            datos={datosValidados}
-
-                            preview={
-
-                                CREDITOS_DEMO_MODE
-
-                                    ? creditoPreviewFixtures[
-                                    CREDITOS_QA_CONFIG.escenarioPreview
-                                    ]
-
-                                    : null
-
-                            }
-
-                        />
+                        {/* PASO 2: Vista previa */}
 
 
-                        {/* Advertencia de desarrollo */}
+                        {operacionRecuperada ? (
+
+                            <section className="
+                                rounded-card border border-border
+                                bg-background p-4 space-y-3
+                            ">
+
+                                <h3 className="font-semibold text-sm">
+
+                                    Operación recuperada
+
+                                </h3>
+
+                                <p className="text-xs text-muted">
+
+                                    Se muestran los datos originales de la
+                                    operación pendiente. El servidor determinará
+                                    si ya fue registrada.
+
+                                </p>
+
+                                <dl className="
+                                    grid grid-cols-2 gap-3 text-sm
+                                ">
+
+                                    <div>
+
+                                        <dt className="text-xs text-muted">
+                                            Capital (COP)
+                                        </dt>
+
+                                        <dd className="font-medium">
+                                            {datosValidados?.monto}
+                                        </dd>
+
+                                    </div>
+
+                                    <div>
+
+                                        <dt className="text-xs text-muted">
+                                            Tasa de interés
+                                        </dt>
+
+                                        <dd className="font-medium">
+                                            {datosValidados?.tasa_interes}%
+                                        </dd>
+
+                                    </div>
+
+                                    <div>
+
+                                        <dt className="text-xs text-muted">
+                                            Número de cuotas
+                                        </dt>
+
+                                        <dd className="font-medium">
+                                            {datosValidados?.num_cuotas}
+                                        </dd>
+
+                                    </div>
+
+                                    <div>
+
+                                        <dt className="text-xs text-muted">
+                                            Periodicidad
+                                        </dt>
+
+                                        <dd className="font-medium">
+                                            {datosValidados?.periodicidad}
+                                        </dd>
+
+                                    </div>
+
+                                    <div>
+
+                                        <dt className="text-xs text-muted">
+                                            Fecha de desembolso
+                                        </dt>
+
+                                        <dd className="font-medium">
+                                            {datosValidados?.fecha_desembolso}
+                                        </dd>
+
+                                    </div>
+
+                                </dl>
+
+                            </section>
+
+                        ) : (
+
+                            <CreditoPreview
+
+                                datos={datosValidados}
+
+                                preview={preview}
+
+                                isDemo={isDemoPreview}
+
+                            />
+
+                        )}
+
+
+
+                        {/* Advertencia según el modo activo */}
 
                         <div className="
                             flex items-start gap-2.5
@@ -665,9 +1504,21 @@ export const CreditoFormModal = ({
 
                             <p className="text-xs text-warning">
 
-                                Modo de prueba. Esta acción
-                                no registra créditos ni modifica
-                                la base de datos.
+                                {registroQAActivo
+
+                                    ? 'Modo QA persistente. La confirmación registra datos ficticios en PostgreSQL. Los reintentos reutilizan la misma clave de idempotencia.'
+
+                                    : CREDITOS_PREVIEW_QA_MODE
+
+                                        ? 'Vista previa de pruebas obtenida del servidor. El registro está deshabilitado.'
+
+                                        : registroDemoActivo
+
+                                            ? 'Modo de demostración. Esta acción no registra créditos ni modifica la base de datos.'
+
+                                            : 'El registro todavía no está habilitado.'
+
+                                }
 
                             </p>
 
@@ -676,7 +1527,7 @@ export const CreditoFormModal = ({
 
                         {/* Resultado exitoso */}
 
-                        {isSuccess && (
+                        {registroConfirmado && (
 
                             <div
 
@@ -703,25 +1554,41 @@ export const CreditoFormModal = ({
 
                                 />
 
+
                                 <div>
-
-                                    <p className="
-                                        text-sm font-medium
-                                        text-success
-                                    ">
-
-                                        Simulación completada
-
-                                    </p>
-
                                     <p className="
                                         mt-1 text-xs text-muted
                                     ">
+                                        {creditoVerificado
 
-                                        La prueba terminó correctamente.
-                                        No se registró ningún crédito.
+                                            ? 'El servidor confirmó que el crédito ya existe y que sus datos coinciden con la operación original.'
+
+                                            : registroQAActivo
+
+                                                ? registroValidado?.reutilizado
+
+                                                    ? 'La operación ya estaba registrada. No se generaron créditos ni cuotas adicionales.'
+
+                                                    : 'El crédito y sus cuotas fueron registrados correctamente en la base de datos de QA.'
+
+                                                : 'La prueba terminó correctamente. No se registró ningún crédito.'
+
+                                        }
 
                                     </p>
+                                    {registroQAActivo &&
+                                        creditoConfirmado?.id != null && (
+
+                                            <p className="
+                                                    mt-2 text-xs font-semibold text-success
+                                                ">
+
+                                                Crédito #{creditoConfirmado.id}
+
+                                            </p>
+
+                                        )
+                                    }
 
                                 </div>
 
@@ -730,7 +1597,7 @@ export const CreditoFormModal = ({
                         )}
 
 
-                        {/* Resultado de error */}
+                        {/* Error de registro */}
 
                         {isError && (
 
@@ -759,22 +1626,193 @@ export const CreditoFormModal = ({
 
                                 />
 
+
+                                <div>
+                                    <p className="
+                                        mt-1 text-xs text-muted
+                                    ">
+
+                                        {
+                                            obtenerMensajeErrorCredito(
+                                                error
+                                            )
+                                        }
+
+                                    </p>
+                                    {operacionSinResolver && (
+
+                                        <p className="
+                                                mt-2 text-xs text-muted
+                                                leading-relaxed
+                                            ">
+
+                                            {
+                                                clasificarErrorOperacionCredito(error)
+                                                    .mensaje
+                                            }
+
+                                        </p>
+
+                                    )}
+
+
+
+                                </div>
+
+                            </div>
+
+                        )}
+
+
+                        {/* Error local de preparación */}
+
+                        {errorOperacion && (
+
+                            <div
+                                role="alert"
+                                className="
+                                rounded-control
+                                border border-danger/20
+                              bg-danger/5 p-3
+                                text-xs text-danger
+                                "
+                            >
+
+                                {errorOperacion}
+
+                            </div>
+
+                        )}
+
+
+
+                        {resultadoVerificacion && (
+
+                            <div
+
+                                role="status"
+
+                                className={`
+            rounded-card border p-3
+
+            ${resultadoVerificacion.tipo === 'success'
+
+                                        ? 'border-success/20 bg-success/5'
+
+                                        : resultadoVerificacion.tipo === 'error'
+
+                                            ? 'border-danger/20 bg-danger/5'
+
+                                            : 'border-warning/20 bg-warning/5'
+
+                                    }
+        `}
+
+                            >
+
+                                <div className="flex items-start gap-2">
+
+                                    {resultadoVerificacion.tipo === 'success' ? (
+
+                                        <CircleCheck
+                                            size={18}
+                                            className="text-success shrink-0"
+                                        />
+
+                                    ) : (
+
+                                        <CircleAlert
+
+                                            size={18}
+
+                                            className={`
+                        shrink-0
+
+                        ${resultadoVerificacion.tipo === 'error'
+
+                                                    ? 'text-danger'
+
+                                                    : 'text-warning'
+
+                                                }
+                    `}
+
+                                        />
+
+                                    )}
+
+
+                                    <div>
+
+                                        <p className="text-sm font-medium">
+
+                                            {resultadoVerificacion.tipo === 'success'
+
+                                                ? 'Operación verificada'
+
+                                                : 'Resultado de la verificación'
+
+                                            }
+
+                                        </p>
+
+
+                                        <p className="
+                                            mt-1 text-xs text-muted
+                                            leading-relaxed
+                                        ">
+
+                                            {resultadoVerificacion.mensaje}
+
+                                        </p>
+
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                        )}
+
+
+                        {/* Protección de operación pendiente */}
+
+                        {operacionSinResolver && (
+
+                            <div
+                                role="status"
+                                className="
+                                flex items-start gap-2.5
+                                rounded-control
+                                border border-warning/20
+                              bg-warning/5 p-3
+                                "
+                            >
+
+                                <Info
+                                    size={17}
+                                    className="text-warning shrink-0"
+                                    aria-hidden="true"
+                                />
+
                                 <div>
 
                                     <p className="
-                                        text-sm font-medium
-                                        text-danger
+                                        text-sm font-medium text-warning
                                     ">
 
-                                        Error en la simulación
+                                        Operación pendiente de resolución
 
                                     </p>
 
                                     <p className="
                                         mt-1 text-xs text-muted
+                                        leading-relaxed
                                     ">
 
-                                        {obtenerMensajeErrorCredito(error)}
+                                        La operación se conserva en este navegador.
+                                        Puedes reintentar ahora o resolverla más tarde
+                                        desde el módulo de clientes.
 
                                     </p>
 
@@ -783,6 +1821,7 @@ export const CreditoFormModal = ({
                             </div>
 
                         )}
+
 
                     </>
 
@@ -806,6 +1845,8 @@ export const CreditoFormModal = ({
 
                                 variant="secondary"
 
+                                disabled={isBusy || !registroQAActivo}
+
                                 onClick={handleClose}
 
                             >
@@ -815,19 +1856,37 @@ export const CreditoFormModal = ({
                             </Button>
 
 
-                            <Button type="submit">
+                            <Button
 
-                                Vista previa
+                                type="submit"
 
-                                <ArrowRight
+                                loading={isPreviewPending}
 
-                                    size={17}
+                                disabled={isBusy}
 
-                                    className="shrink-0"
+                            >
 
-                                    aria-hidden="true"
+                                {isPreviewPending
 
-                                />
+                                    ? 'Consultando...'
+
+                                    : 'Vista previa'
+
+                                }
+
+                                {!isPreviewPending && (
+
+                                    <ArrowRight
+
+                                        size={17}
+
+                                        className="shrink-0"
+
+                                        aria-hidden="true"
+
+                                    />
+
+                                )}
 
                             </Button>
 
@@ -837,13 +1896,68 @@ export const CreditoFormModal = ({
 
                         <>
 
+
+                            {operacionSinResolver && (
+
+                                <Button
+
+                                    type="button"
+
+                                    variant="secondary"
+
+                                    onClick={handleVerificarOperacion}
+
+                                    loading={isVerificando}
+
+                                    disabled={isBusy}
+
+                                >
+
+                                    {!isVerificando && (
+
+                                        <Search size={16} />
+
+                                    )}
+
+                                    {isVerificando
+
+                                        ? 'Verificando...'
+
+                                        : 'Verificar operación'
+
+                                    }
+
+                                </Button>
+
+                            )}
+
+
+
+                            {operacionSinResolver && !isBusy && (
+
+                                <Button
+
+                                    type="button"
+
+                                    variant="secondary"
+
+                                    onClick={handleClose}
+
+                                >
+
+                                    Resolver más tarde
+
+                                </Button>
+
+                            )}
+
                             <Button
 
                                 type="button"
 
                                 variant="secondary"
 
-                                disabled={isPending}
+                                disabled={bloquearEdicion}
 
                                 onClick={handleBack}
 
@@ -864,17 +1978,22 @@ export const CreditoFormModal = ({
                             </Button>
 
 
-                            {isSuccess ? (
+                            {registroConfirmado ? (
 
                                 <Button
 
                                     type="button"
 
+                                    disabled={isBusy}
+
                                     onClick={handleClose}
 
                                 >
 
-                                    Finalizar prueba
+                                    {registroQAActivo
+                                        ? 'Finalizar registro'
+                                        : 'Finalizar prueba'
+                                    }
 
                                 </Button>
 
@@ -887,8 +2006,13 @@ export const CreditoFormModal = ({
                                     loading={isPending}
 
                                     disabled={
-                                        isPending ||
-                                        !CREDITOS_DEMO_MODE
+                                        isBusy ||
+                                        !registroHabilitado ||
+                                        (
+                                            registroQAActivo &&
+                                            !operacionIniciada &&
+                                            !previewData
+                                        )
                                     }
 
                                     onClick={handleConfirmar}
@@ -899,11 +2023,15 @@ export const CreditoFormModal = ({
 
                                         ? 'Procesando...'
 
-                                        : isError
+                                        : operacionIniciada || isError || errorOperacion
 
-                                            ? 'Reintentar prueba'
+                                            ? 'Reintentar registro'
 
-                                            : 'Simular registro'
+                                            : registroQAActivo
+
+                                                ? 'Confirmar registro QA'
+
+                                                : 'Simular registro'
 
                                     }
 
