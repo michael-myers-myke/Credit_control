@@ -48,10 +48,13 @@ import {
 } from '../utils/creditoFormatters'
 
 
+import {
+    CREDITOS_DEMO_MODE
+} from '../utils/creditoConfig'
+
+
 // Modo ficticio exclusivamente en desarrollo
-const DEMO_MODE =
-  import.meta.env.DEV &&
-  import.meta.env.VITE_CREDITOS_DEMO === 'true'
+
 
 const EMPTY_CREDITOS = []
 
@@ -70,20 +73,20 @@ export const CreditosPage = () => {
 
   // 2. Consulta real
   const query = useCreditos({
-    enabled: canManage && !DEMO_MODE
+    enabled: canManage && !CREDITOS_DEMO_MODE
   })
 
 
   // 3. Seleccionar una única fuente de datos
   const creditos = !canManage
     ? EMPTY_CREDITOS
-    : DEMO_MODE
+    : CREDITOS_DEMO_MODE
       ? creditosMock
       : query.data ?? EMPTY_CREDITOS
 
-  const isPending = !DEMO_MODE && query.isPending
+  const isPending = !CREDITOS_DEMO_MODE && query.isPending
 
-  const isError = !DEMO_MODE && query.isError
+  const isError = !CREDITOS_DEMO_MODE && query.isError
 
 
   // 4. Administrar filtros
@@ -259,7 +262,7 @@ export const CreditosPage = () => {
 
 
       {/* Identificación de datos ficticios */}
-      {DEMO_MODE && (
+      {CREDITOS_DEMO_MODE  && (
 
         <div
           className="
@@ -436,7 +439,7 @@ export const CreditosPage = () => {
 
 
           {/* Advertencia del contrato real */}
-          {!DEMO_MODE && !isPending && (
+          {!CREDITOS_DEMO_MODE  && !isPending && (
 
             <p className="text-xs text-muted">
 
@@ -465,7 +468,7 @@ export const CreditosPage = () => {
           title={`Crédito #${creditoSeleccionado.id}`}
 
           description={
-            DEMO_MODE
+            CREDITOS_DEMO_MODE 
               ? 'Información ficticia de demostración.'
               : 'Resumen del registro seleccionado.'
           }

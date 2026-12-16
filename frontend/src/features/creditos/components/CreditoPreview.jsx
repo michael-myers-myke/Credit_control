@@ -1,27 +1,41 @@
 
 import {
+
     CalendarDays,
+
     Info
+
 } from 'lucide-react'
 
+import { DataTable } from '../../../components/ui'
+
 import {
+
     formatMonto,
+
     formatFecha,
+
     formatTasa,
+
     formatPeriodicidad
+
 } from '../utils/creditoFormatters'
 
 
 export const CreditoPreview = ({
 
-    datos
+    datos,
+
+    preview = null
 
 }) => {
 
     if (!datos) return null
 
 
-    const stats = [
+    // Información ingresada por el usuario
+
+    const datosIngresados = [
 
         {
             label: 'Capital',
@@ -46,11 +60,112 @@ export const CreditoPreview = ({
     ]
 
 
+    // Resultados independientes de demostración
+
+    const stats = [
+
+        {
+            label: 'Capital',
+            value: preview?.monto
+        },
+
+        {
+            label: 'Intereses',
+            value: preview?.intereses
+        },
+
+        {
+            label: 'Total del crédito',
+            value: preview?.total_credito,
+            highlighted: true
+        },
+
+        {
+            label: 'Valor por cuota',
+            value: preview?.valor_cuota
+        }
+
+    ]
+
+
+    // Proteger el componente frente a datos ausentes
+
+    const cuotas = Array.isArray(preview?.cuotas)
+
+        ? preview.cuotas
+
+        : []
+
+
+    // Columnas del calendario
+
+    const columns = [
+
+        {
+
+            key: 'numero_cuota',
+
+            header: 'Cuota',
+
+            render: cuota => (
+
+                <span className="font-medium">
+
+                    #{cuota.numero_cuota}
+
+                </span>
+
+            )
+
+        },
+
+        {
+
+            key: 'fecha_vencimiento',
+
+            header: 'Vencimiento',
+
+            render: cuota => (
+
+                <span className="whitespace-nowrap">
+
+                    {formatFecha(cuota.fecha_vencimiento)}
+
+                </span>
+
+            )
+
+        },
+
+        {
+
+            key: 'valor',
+
+            header: 'Valor',
+
+            render: cuota => (
+
+                <span className="
+                    font-medium tabular-nums
+                    whitespace-nowrap
+                ">
+
+                    {formatMonto(cuota.valor)}
+
+                </span>
+
+            )
+
+        }
+
+    ]
+
+
     return (
 
         <div className="space-y-5">
 
-            {/* Información capturada */}
+            {/* Información ingresada */}
 
             <section className="space-y-3">
 
@@ -62,9 +177,10 @@ export const CreditoPreview = ({
 
                 </h3>
 
+
                 <div className="grid grid-cols-2 gap-3">
 
-                    {stats.map(stat => (
+                    {datosIngresados.map(stat => (
 
                         <div
 
@@ -100,6 +216,7 @@ export const CreditoPreview = ({
 
                 </div>
 
+
                 <div className="
                     rounded-control border border-border
                     bg-background p-3
@@ -124,114 +241,236 @@ export const CreditoPreview = ({
             </section>
 
 
-            {/* Resultados pendientes */}
+            {/* Resultados de demostración */}
 
-            <section className="
-                rounded-card border border-border
-                overflow-hidden
-            ">
+            {preview ? (
 
-                <div className="
-                    flex items-center gap-2
-                    p-3 border-b border-border
-                ">
+                <section className="space-y-3">
 
-                    <CalendarDays
+                    <div className="
+                        flex items-start gap-2.5
+                        rounded-control
+                        border border-warning/20
+                        bg-warning/5 p-3
+                    ">
 
-                        size={18}
+                        <Info
 
-                        className="text-primary shrink-0"
+                            size={17}
 
-                        aria-hidden="true"
+                            className="
+                                text-warning shrink-0 mt-0.5
+                            "
 
-                    />
+                            aria-hidden="true"
 
-                    <h3 className="text-sm font-semibold">
+                        />
 
-                        Resultados pendientes de verificación
+                        <p className="
+                            text-xs text-warning leading-relaxed
+                        ">
+
+                            Los siguientes resultados son
+                            datos ficticios de demostración.
+                            No corresponden necesariamente
+                            a la información ingresada.
+
+                        </p>
+
+                    </div>
+
+
+                    <h3 className="
+                        text-sm font-semibold text-text
+                    ">
+
+                        Resumen de demostración
 
                     </h3>
 
-                </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+
+                        {stats.map(stat => (
+
+                            <div
+
+                                key={stat.label}
+
+                                className={`
+                                    min-w-0 rounded-control
+                                    border border-border p-3
+
+                                    ${stat.highlighted
+                                        ? 'bg-primary/5'
+                                        : 'bg-background'}
+                                `}
+
+                            >
+
+                                <p className="text-xs text-muted">
+
+                                    {stat.label}
+
+                                </p>
+
+                                <p className={`
+                                    mt-1 text-base sm:text-lg
+                                    font-semibold tabular-nums
+                                    break-words
+
+                                    ${stat.highlighted
+                                        ? 'text-primary'
+                                        : 'text-text'}
+                                `}>
+
+                                    {formatMonto(stat.value)}
+
+                                </p>
+
+                            </div>
+
+                        ))}
+
+                    </div>
 
 
-                <div className="
-                    divide-y divide-border
-                ">
+                    {/* Calendario */}
 
-                    {[
-                        'Intereses',
-                        'Total del crédito',
-                        'Calendario de cuotas'
-                    ].map(label => (
+                    <section className="
+                        rounded-card border border-border
+                        overflow-hidden
+                    ">
 
-                        <div
+                        <div className="
+                            flex items-center justify-between
+                            gap-2 p-3 border-b border-border
+                        ">
 
-                            key={label}
-
-                            className="
-                                flex items-center
-                                justify-between gap-3 p-3
-                            "
-
-                        >
-
-                            <span className="text-sm text-muted">
-
-                                {label}
-
-                            </span>
-
-                            <span className="
-                                text-xs font-medium text-muted
+                            <div className="
+                                flex items-center gap-2
                             ">
 
-                                Pendiente
+                                <CalendarDays
+
+                                    size={18}
+
+                                    className="
+                                        text-primary shrink-0
+                                    "
+
+                                    aria-hidden="true"
+
+                                />
+
+                                <h3 className="
+                                    text-sm font-semibold
+                                ">
+
+                                    Calendario de demostración
+
+                                </h3>
+
+                            </div>
+
+
+                            <span className="
+                                text-xs text-muted whitespace-nowrap
+                            ">
+
+                                {cuotas.length} cuotas
 
                             </span>
 
                         </div>
 
-                    ))}
+
+                        <div className="
+                            max-h-64 overflow-y-auto
+                        ">
+
+                            <DataTable
+
+                                columns={columns}
+
+                                data={cuotas}
+
+                                rowKey="numero_cuota"
+
+                                density="compact"
+
+                                embedded={true}
+
+                                emptyTitle="No hay cuotas"
+
+                                emptyDescription="
+                                    No hay registros disponibles.
+                                "
+
+                            />
+
+                        </div>
+
+
+                        <div className="
+                            flex items-center justify-between
+                            gap-3 p-3 border-t border-border
+                            bg-background
+                        ">
+
+                            <span className="
+                                text-sm font-medium text-muted
+                            ">
+
+                                Total de demostración
+
+                            </span>
+
+                            <span className="
+                                text-sm font-semibold
+                                text-primary tabular-nums
+                            ">
+
+                                {formatMonto(preview.total_credito)}
+
+                            </span>
+
+                        </div>
+
+                    </section>
+
+                </section>
+
+            ) : (
+
+                <div className="
+                    flex items-start gap-2.5
+                    rounded-control border border-border
+                    bg-background p-3
+                ">
+
+                    <Info
+
+                        size={17}
+
+                        className="text-muted shrink-0"
+
+                        aria-hidden="true"
+
+                    />
+
+                    <p className="
+                        text-xs text-muted leading-relaxed
+                    ">
+
+                        Los resultados definitivos todavía
+                        no están disponibles.
+
+                    </p>
 
                 </div>
 
-            </section>
-
-
-            {/* Aviso informativo */}
-
-            <div className="
-                flex items-start gap-2.5
-                rounded-control
-                border border-border
-                bg-background p-3
-            ">
-
-                <Info
-
-                    size={17}
-
-                    className="
-                        text-muted shrink-0 mt-0.5
-                    "
-
-                    aria-hidden="true"
-
-                />
-
-                <p className="
-                    text-xs text-muted leading-relaxed
-                ">
-
-                    Los datos ingresados fueron validados
-                    localmente. Los resultados definitivos
-                    todavía no han sido verificados y no
-                    se ha registrado ninguna operación.
-
-                </p>
-
-            </div>
+            )}
 
         </div>
 

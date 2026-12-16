@@ -42,6 +42,15 @@ import {
 } from '../utils/creditoErrors'
 
 
+import {
+    creditoPreviewFixtures
+} from '../mocks/creditoPreviewFixtures'
+
+import {
+    CREDITOS_DEMO_MODE,
+    CREDITOS_QA_CONFIG
+} from '../utils/creditoConfig'
+
 // Opciones de periodicidad
 
 const periodicidadOptions = [
@@ -64,9 +73,6 @@ const periodicidadOptions = [
 ]
 
 
-// Escenario de prueba: success o error
-
-const ESCENARIO_PRUEBA = 'success'
 
 
 export const CreditoFormModal = ({
@@ -211,7 +217,7 @@ export const CreditoFormModal = ({
 
     const handleConfirmar = async () => {
 
-        if (!import.meta.env.DEV) return
+        if (!CREDITOS_DEMO_MODE) return
 
         if (currentStep !== 2) return
 
@@ -229,7 +235,7 @@ export const CreditoFormModal = ({
 
             await mutateAsync({
 
-                escenario: ESCENARIO_PRUEBA
+                escenario: CREDITOS_QA_CONFIG.escenarioRegistro
 
             })
 
@@ -621,6 +627,18 @@ export const CreditoFormModal = ({
 
                             datos={datosValidados}
 
+                            preview={
+
+                                CREDITOS_DEMO_MODE
+
+                                    ? creditoPreviewFixtures[
+                                    CREDITOS_QA_CONFIG.escenarioPreview
+                                    ]
+
+                                    : null
+
+                            }
+
                         />
 
 
@@ -756,7 +774,7 @@ export const CreditoFormModal = ({
                                         mt-1 text-xs text-muted
                                     ">
 
-                                    {obtenerMensajeErrorCredito(error)}
+                                        {obtenerMensajeErrorCredito(error)}
 
                                     </p>
 
@@ -870,7 +888,7 @@ export const CreditoFormModal = ({
 
                                     disabled={
                                         isPending ||
-                                        !import.meta.env.DEV
+                                        !CREDITOS_DEMO_MODE
                                     }
 
                                     onClick={handleConfirmar}

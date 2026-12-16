@@ -1,31 +1,22 @@
 
 import {
-
     useMutation,
-
     useQueryClient
-
 } from '@tanstack/react-query'
 
 import { toast } from 'sonner'
 
 import {
-
     simularRegistroCredito
-
 } from '../mocks/creditoRegistroMocks'
 
 import {
-
     obtenerMensajeErrorCredito
-
 } from '../utils/creditoErrors'
 
 
 export const CREDITOS_QA_QUERY_KEY = [
-
     'creditos-qa'
-
 ]
 
 
@@ -33,10 +24,9 @@ export const useCrearCreditoSimulado = () => {
 
     const queryClient = useQueryClient()
 
-
     return useMutation({
 
-        mutationKey: ['creditos', 'crear-simulado'],
+        mutationKey: ['creditos-qa', 'crear'],
 
         mutationFn: simularRegistroCredito,
 
@@ -47,20 +37,6 @@ export const useCrearCreditoSimulado = () => {
 
         onSuccess: async () => {
 
-            // Invalidar exclusivamente la caché de prueba
-
-            queryClient.setQueryData(
-
-                CREDITOS_QA_QUERY_KEY,
-
-                {
-
-                    prueba: true
-
-                }
-
-            )
-
             await queryClient.invalidateQueries({
 
                 queryKey: CREDITOS_QA_QUERY_KEY,
@@ -68,19 +44,6 @@ export const useCrearCreditoSimulado = () => {
                 exact: true
 
             })
-
-            console.log(
-
-                'Estado de caché QA:',
-
-                queryClient.getQueryState(
-
-                    CREDITOS_QA_QUERY_KEY
-
-                )?.isInvalidated
-
-            )
-
 
             toast.success(
 
