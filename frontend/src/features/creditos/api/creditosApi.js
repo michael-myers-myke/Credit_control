@@ -321,3 +321,131 @@ export const verificarOperacionCredito = async ({
     return resultado
 
 }
+
+
+
+// Anular un crédito desde el módulo administrativo
+export const anularCredito = async ({
+    creditoId,
+    usuarioId,
+    motivo,
+    tipoCancelacion
+}) => {
+
+    // Protección durante la integración
+    if (
+        !import.meta.env.DEV ||
+        import.meta.env.VITE_CREDITOS_ANULACION_QA !== 'true'
+    ) {
+
+        throw new Error(
+            'La anulación de créditos QA no está habilitada.'
+        )
+
+    }
+
+
+    if (
+        !Number.isInteger(creditoId) ||
+        creditoId <= 0 ||
+        creditoId > 2147483647
+    ) {
+
+        throw new Error(
+            'El identificador del crédito no es válido.'
+        )
+
+    }
+
+
+    const tiposPermitidos = [
+        'error_registro',
+        'devolucion_completa'
+    ]
+
+
+    if (!tiposPermitidos.includes(tipoCancelacion)) {
+
+        throw new Error(
+            'El tipo de anulación no es válido.'
+        )
+
+    }
+
+
+    const motivoNormalizado =
+        typeof motivo === 'string'
+            ? motivo.trim()
+            : ''
+
+
+    if (
+        motivoNormalizado.length < 10 ||
+        motivoNormalizado.length > 500
+    ) {
+
+        throw new Error(
+            'El motivo debe tener entre 10 y 500 caracteres.'
+        )
+
+    }
+
+
+    const tokenOriginal =
+        validarIdentidadSolicitud(usuarioId)
+
+
+    const response = await axiosClient.patch(
+
+        `/creditos/${creditoId}/anular`,
+
+        {
+
+            motivo: motivoNormalizado,
+
+            tipo_cancelacion: tipoCancelacion
+
+        },
+
+        {
+
+            usuarioEsperadoId: usuarioId
+
+        }
+
+    )
+
+
+    // Evitar procesar una respuesta de otra sesión
+    if (
+        validarIdentidadSolicitud(usuarioId) !==
+        tokenOriginal
+    ) {
+
+        throw new Error(
+            'La sesión cambió durante la anulación.'
+        )
+
+    }
+
+
+    const resultado = response.data
+
+
+    if (
+        response.status !== 200 ||
+        resultado?.credito?.id !== creditoId ||
+        resultado.credito.estado !== 'cancelado'
+    ) {
+
+        throw new Error(
+            'No fue posible validar la confirmación del servidor.'
+        )
+
+    }
+
+
+    return resultado
+
+}
+

@@ -19,7 +19,9 @@ import {
 } from '../api/creditoRegistroQaApi'
 
 import {
-    obtenerVistaPreviaCredito
+    obtenerVistaPreviaCredito,
+    verificarOperacionCredito,
+    anularCredito
 } from '../api/creditosApi'
 
 
@@ -27,10 +29,6 @@ export const CREDITOS_QA_QUERY_KEY = [
     'creditos-qa'
 ]
 
-
-import {
-    verificarOperacionCredito
-} from '../api/creditosApi'
 
 // Mutación exclusiva de demostración
 export const useCrearCreditoSimulado = () => {
@@ -92,7 +90,7 @@ export const useCrearCreditoSimulado = () => {
 }
 
 
-// Solicitar vista previa al backend
+// Solicitar vista previa
 export const useVistaPreviaCredito = () => {
 
     return useMutation({
@@ -106,6 +104,8 @@ export const useVistaPreviaCredito = () => {
 
         retry: false,
 
+        networkMode: 'always',
+
         gcTime: 0
 
     })
@@ -113,7 +113,6 @@ export const useVistaPreviaCredito = () => {
 }
 
 
-// Registro persistente con idempotencia en QA
 // Registro persistente con idempotencia en QA
 export const useRegistrarCreditoQA = () => {
 
@@ -137,7 +136,7 @@ export const useRegistrarCreditoQA = () => {
 }
 
 
-
+// Verificar una operación pendiente
 export const useVerificarOperacionCredito = () => {
 
     return useMutation({
@@ -159,3 +158,25 @@ export const useVerificarOperacionCredito = () => {
 
 }
 
+
+// Anulación administrativa de créditos
+export const useAnularCredito = () => {
+
+    return useMutation({
+
+        mutationKey: [
+            'creditos',
+            'anular'
+        ],
+
+        mutationFn: anularCredito,
+
+        retry: false,
+
+        networkMode: 'always',
+
+        gcTime: 0
+
+    })
+
+}

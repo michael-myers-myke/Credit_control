@@ -6,7 +6,8 @@ import {
     CircleCheck,
     CalendarDays,
     CircleAlert,
-    LoaderCircle
+    LoaderCircle,
+    Ban
 } from 'lucide-react'
 
 import {
@@ -36,6 +37,18 @@ import {
     calcularProgresoCredito
 } from '../utils/creditoFormatters'
 
+
+import { useState, useRef } from 'react'
+
+import { useQueryClient } from '@tanstack/react-query'
+
+import { toast } from 'sonner'
+
+import { useAuth } from '../../../hooks/useAuth'
+
+import {
+    CreditoAnulacionForm
+} from './CreditoAnulacionForm'
 
 // Campo reutilizable de información
 const DetalleCampo = ({
@@ -705,6 +718,8 @@ const ContenidoCredito = ({
 
 
 // Modal principal
+
+// Modal principal
 export const CreditoDetalleModal = ({
     creditoId,
     usuarioId,
@@ -712,6 +727,26 @@ export const CreditoDetalleModal = ({
     isDemo = false,
     creditoDemo = null
 }) => {
+
+    const { usuario } = useAuth()
+
+    const queryClient = useQueryClient()
+
+
+    const [mostrarAnulacion, setMostrarAnulacion] =
+        useState(false)
+
+    const [isAnulando, setIsAnulando] =
+        useState(false)
+
+    const [anulacionConfirmada, setAnulacionConfirmada] =
+        useState(false)
+
+    const [requiereConsulta, setRequiereConsulta] =
+        useState(false)
+
+    const busyRef = useRef(false)
+
 
     const query = useCreditoPorId(
         creditoId,
@@ -721,18 +756,23 @@ export const CreditoDetalleModal = ({
         }
     )
 
+
     const credito = isDemo
         ? creditoDemo
         : query.data
 
+
     const isLoading =
         !isDemo && query.isPending
+
 
     const isError =
         !isDemo && query.isError
 
+
     const status =
         query.error?.response?.status
+
 
     const respuestaValida =
         credito?.id === creditoId &&
@@ -742,15 +782,182 @@ export const CreditoDetalleModal = ({
         )
 
 
+    // Protección temporal de integración QA
+    const anulacionQAActiva =
+        import.meta.env.DEV &&
+        import.meta.env.VITE_CREDITOS_ANULACION_QA === 'true'
+
+
+    // Disponibilidad visual de la acción
+    const puedeAnular =
+        anulacionQAActiva &&
+        !isDemo &&
+        usuario?.id === usuarioId &&
+        usuario?.rol === 'admin' &&
+        respuestaValida &&
+        !isError &&
+        !query.isFetching &&
+        !anulacionConfirmada &&
+        !requiereConsulta &&
+        credito?.ruta_activa === true &&
+        credito?.tiene_pagos === false &&
+        ['activo', 'mora'].includes(credito?.estado) &&
+        ['activo', 'mora'].includes(
+            credito?.estado_consulta
+        )
+
+
+    const handleBusyChange = busy => {
+
+        busyRef.current = busy
+
+        setIsAnulando(busy)
+
+    }
+
+
+    const handleClose = () => {
+
+        if (busyRef.current) return
+
+        onClose()
+
+    }
+
+
+    const handleAbrirAnulacion = () => {
+
+        if (!puedeAnular || busyRef.current) return
+
+        setMostrarAnulacion(true)
+
+    }
+
+
+    const handleVolverDetalle = () => {
+
+        if (busyRef.current) return
+
+        setMostrarAnulacion(false)
+
+        // Obtener información actualizada antes de
+        // permitir una nueva anulación.
+        setRequiereConsulta(true)
+
+    }
+
+
+    const handleConsultarEstado = async () => {
+
+        if (busyRef.current) return
+
+        setMostrarAnulacion(false)
+
+        setRequiereConsulta(true)
+
+        handleBusyChange(true)
+
+
+        try {
+
+            const resultado = await query.refetch()
+
+            if (
+                resultado.isSuccess &&
+                resultado.data?.id === creditoId
+            ) {
+
+                setRequiereConsulta(false)
+
+            }
+
+        } finally {
+
+            handleBusyChange(false)
+
+        }
+
+    }
+
+
+    const handleAnulacionExitosa = async resultado => {
+
+        setAnulacionConfirmada(true)
+
+        setMostrarAnulacion(false)
+
+
+        toast.success(
+
+            'Crédito anulado correctamente.',
+
+            {
+
+                description:
+                    `Se confirmó la anulación del crédito #${resultado.credito.id}.`
+
+            }
+
+        )
+
+
+        // Actualizar información afectada.
+        await Promise.allSettled([
+
+            queryClient.invalidateQueries({
+
+                queryKey: ['creditos']
+
+            }),
+
+            queryClient.invalidateQueries({
+
+                queryKey: ['clientes']
+
+            }),
+
+            queryClient.invalidateQueries({
+
+                queryKey: ['caja']
+
+            })
+
+        ])
+
+    }
+
+
     return (
 
         <Modal
             open={true}
-            onClose={onClose}
+            onClose={handleClose}
             title={`Crédito #${creditoId}`}
             description="Información y seguimiento del crédito."
             size="xl"
+            isSubmitting={isAnulando}
         >
+
+            {anulacionConfirmada && (
+
+                <div
+                    role="status"
+                    className="
+                        mb-4 rounded-control
+                        border border-success/20
+                        bg-success/5 p-3
+                        text-sm text-success
+                    "
+                >
+
+                    El servidor confirmó la anulación
+                    del crédito. El historial permanece
+                    disponible.
+
+                </div>
+
+            )}
+
 
             {isLoading ? (
 
@@ -794,17 +1001,34 @@ export const CreditoDetalleModal = ({
                     onRetry={
                         [401, 403, 404].includes(status)
                             ? undefined
-                            : () => query.refetch()
+                            : handleConsultarEstado
                     }
                     isRetrying={query.isFetching}
                 />
 
             ) : respuestaValida ? (
 
-                <ContenidoCredito
-                    credito={credito}
-                    isDemo={isDemo}
-                />
+                mostrarAnulacion &&
+                usuario?.rol === 'admin' &&
+                usuario?.id === usuarioId ? (
+
+                    <CreditoAnulacionForm
+                        credito={credito}
+                        usuarioId={usuarioId}
+                        onCancel={handleVolverDetalle}
+                        onSuccess={handleAnulacionExitosa}
+                        onVerificar={handleConsultarEstado}
+                        onBusyChange={handleBusyChange}
+                    />
+
+                ) : (
+
+                    <ContenidoCredito
+                        credito={credito}
+                        isDemo={isDemo}
+                    />
+
+                )
 
             ) : (
 
@@ -815,24 +1039,76 @@ export const CreditoDetalleModal = ({
 
             )}
 
-            <footer className="
-                mt-5 flex justify-end
-                border-t border-border pt-4
-            ">
 
-                <Button
-                    variant="secondary"
-                    onClick={onClose}
-                >
+            {!mostrarAnulacion && (
 
-                    Cerrar detalle
+                <footer className="
+                    mt-5 flex flex-wrap
+                    items-center justify-between
+                    gap-3 border-t border-border pt-4
+                ">
 
-                </Button>
+                    <div className="
+                        flex flex-wrap gap-2
+                    ">
 
-            </footer>
+                        {puedeAnular && (
+
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={handleAbrirAnulacion}
+                                className="text-danger"
+                            >
+
+                                <Ban size={17} />
+
+                                Anular crédito
+
+                            </Button>
+
+                        )}
+
+                        {(requiereConsulta ||
+                            (
+                                anulacionConfirmada &&
+                                credito?.estado !== 'cancelado'
+                            )
+                        ) && (
+
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                loading={query.isFetching}
+                                disabled={isAnulando}
+                                onClick={handleConsultarEstado}
+                            >
+
+                                Actualizar información
+
+                            </Button>
+
+                        )}
+
+                    </div>
+
+                    <Button
+                        variant="secondary"
+                        disabled={isAnulando}
+                        onClick={handleClose}
+                    >
+
+                        Cerrar detalle
+
+                    </Button>
+
+                </footer>
+
+            )}
 
         </Modal>
 
     )
 
 }
+
