@@ -308,30 +308,90 @@ const crearCredito = async (datos, cuotas) => {
 };
 
 
+
+// Columnas compartidas para las consultas de lectura
+const COLUMNAS_LECTURA = `
+    cr.id,
+    cr.cliente_id,
+    cl.nombre AS cliente,
+    cl.documento,
+    cr.ruta_id,
+    r.nombre AS ruta,
+    r.activa AS ruta_activa,
+    ci.id AS ciudad_id,
+    ci.nombre AS ciudad,
+    cr.monto::text AS monto,
+    cr.tasa_interes::text AS tasa_interes,
+    cr.num_cuotas,
+    cr.periodicidad,
+    TO_CHAR(
+        cr.fecha_desembolso,
+        'YYYY-MM-DD'
+    ) AS fecha_desembolso,
+    cr.estado,
+    cr.cancelado_por,
+    cr.cancelado_en,
+    cr.motivo_cancelacion,
+    cr.tipo_cancelacion
+`;
+
+
+// Relaciones compartidas
+const RELACIONES_LECTURA = `
+    FROM creditos cr
+
+    JOIN clientes cl
+        ON cl.id = cr.cliente_id
+
+    JOIN rutas r
+        ON r.id = cr.ruta_id
+
+    JOIN ciudades ci
+        ON ci.id = r.id_ciudad
+`;
+
+
+
+// Columnas adicionales para el detalle
+const COLUMNAS_DETALLE = `
+    cr.usuario_id,
+    cr.creado_en,
+    cr.actualizado_en,
+
+    COALESCE(
+        (
+            SELECT JSON_AGG(
+                JSON_BUILD_OBJECT(
+                    'id', c.id,
+                    'numero_cuota', c.numero_cuota,
+                    'fecha_vencimiento',
+                        TO_CHAR(
+                            c.fecha_vencimiento,
+                            'YYYY-MM-DD'
+                        ),
+                    'valor', c.valor::text,
+                    'estado', c.estado
+                )
+                ORDER BY c.numero_cuota
+            )
+            FROM cuotas c
+            WHERE c.credito_id = cr.id
+        ),
+        '[]'::json
+    ) AS cuotas
+`;
+
+
 // ADMIN: listar todos los créditos
 const listarCreditos = async () => {
 
-    const result = await pool.query(
-        `SELECT
-            cr.ruta_id,
-            cr.cancelado_por,
-            cr.cancelado_en,
-            cr.motivo_cancelacion,
-            cr.tipo_cancelacion,
-            cr.id,
-            cr.monto,
-            cr.tasa_interes,
-            cr.num_cuotas,
-            cr.periodicidad,
-            cr.fecha_desembolso,
-            cr.estado,
-            cl.id AS cliente_id,
-            cl.nombre AS cliente
-         FROM creditos cr
-         JOIN clientes cl
-            ON cl.id = cr.cliente_id
-         ORDER BY cr.id DESC`
-    );
+    const result = await pool.query(`
+        SELECT ${COLUMNAS_LECTURA}
+
+        ${RELACIONES_LECTURA}
+
+        ORDER BY cr.id DESC
+    `);
 
     return result.rows;
 
@@ -343,31 +403,15 @@ const listarCreditosPorCobrador = async (
     cobradorId
 ) => {
 
-    const result = await pool.query(
-        `SELECT
-            cr.ruta_id,
-            cr.cancelado_por,
-            cr.cancelado_en,
-            cr.motivo_cancelacion,
-            cr.tipo_cancelacion,
-            cr.id,
-            cr.monto,
-            cr.tasa_interes,
-            cr.num_cuotas,
-            cr.periodicidad,
-            cr.fecha_desembolso,
-            cr.estado,
-            cl.id AS cliente_id,
-            cl.nombre AS cliente
-         FROM creditos cr
-         JOIN clientes cl
-            ON cl.id = cr.cliente_id
-         JOIN rutas r
-            ON r.id = cr.ruta_id
-         WHERE r.cobrador_id = $1
-         ORDER BY cr.id DESC`,
-        [cobradorId]
-    );
+    const result = await pool.query(`
+        SELECT ${COLUMNAS_LECTURA}
+
+        ${RELACIONES_LECTURA}
+
+        WHERE r.cobrador_id = $1
+
+        ORDER BY cr.id DESC
+    `, [cobradorId]);
 
     return result.rows;
 
@@ -377,28 +421,15 @@ const listarCreditosPorCobrador = async (
 // ADMIN: obtener crédito por ID
 const obtenerCreditoPorId = async (id) => {
 
-    const result = await pool.query(
-        `SELECT
-            cr.ruta_id,
-            cr.cancelado_por,
-            cr.cancelado_en,
-            cr.motivo_cancelacion,
-            cr.tipo_cancelacion,
-            cr.id,
-            cr.monto,
-            cr.tasa_interes,
-            cr.num_cuotas,
-            cr.periodicidad,
-            cr.fecha_desembolso,
-            cr.estado,
-            cl.id AS cliente_id,
-            cl.nombre AS cliente
-         FROM creditos cr
-         JOIN clientes cl
-            ON cl.id = cr.cliente_id
-         WHERE cr.id = $1`,
-        [id]
-    );
+    const result = await pool.query(`
+        SELECT
+            ${COLUMNAS_LECTURA},
+            ${COLUMNAS_DETALLE}
+
+        ${RELACIONES_LECTURA}
+
+        WHERE cr.id = $1
+    `, [id]);
 
     return result.rows[0];
 
@@ -411,31 +442,16 @@ const obtenerCreditoPorIdYCobrador = async (
     cobradorId
 ) => {
 
-    const result = await pool.query(
-        `SELECT
-            cr.ruta_id,
-            cr.cancelado_por,
-            cr.cancelado_en,
-            cr.motivo_cancelacion,
-            cr.tipo_cancelacion,
-            cr.id,
-            cr.monto,
-            cr.tasa_interes,
-            cr.num_cuotas,
-            cr.periodicidad,
-            cr.fecha_desembolso,
-            cr.estado,
-            cl.id AS cliente_id,
-            cl.nombre AS cliente
-         FROM creditos cr
-         JOIN clientes cl
-            ON cl.id = cr.cliente_id
-         JOIN rutas r
-            ON r.id = cr.ruta_id
-         WHERE cr.id = $1
-           AND r.cobrador_id = $2`,
-        [id, cobradorId]
-    );
+    const result = await pool.query(`
+        SELECT
+            ${COLUMNAS_LECTURA},
+            ${COLUMNAS_DETALLE}
+
+        ${RELACIONES_LECTURA}
+
+        WHERE cr.id = $1
+          AND r.cobrador_id = $2
+    `, [id, cobradorId]);
 
     return result.rows[0];
 

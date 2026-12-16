@@ -40,6 +40,9 @@ import { useClientes } from
 import { useClientesFilters } from
     '../hooks/useClientesFilters'
 
+import { CreditoFormModal } from
+    '../../creditos/components/CreditoFormModal'
+
 
 export const ClientesPage = () => {
 
@@ -110,6 +113,11 @@ export const ClientesPage = () => {
     const [clienteDetalleId, setClienteDetalleId] =
         useState(null)
 
+
+    // Modal de crédito
+
+    const [clienteCredito, setClienteCredito] =
+        useState(null)
 
     // Verificar filtros activos
     const hasFilters =
@@ -234,6 +242,42 @@ export const ClientesPage = () => {
     }
 
 
+
+    // Abrir modal de crédito
+
+    const handleCrearCredito = cliente => {
+
+        if (!canManage) return
+
+        if (
+            !Number.isInteger(cliente?.id) ||
+            cliente.id <= 0 ||
+            cliente.id > 2147483647
+        ) {
+
+            return
+
+        }
+
+        if (cliente.ruta_activa !== true) return
+
+        if (isModalOpen || clienteDetalleId !== null) return
+
+        setClienteCredito(cliente)
+
+    }
+
+
+    // Cerrar modal de crédito
+
+    const handleCerrarCredito = () => {
+
+        setClienteCredito(null)
+
+    }
+
+
+
     return (
 
         <div className="space-y-6">
@@ -346,6 +390,7 @@ export const ClientesPage = () => {
 
                     {/* Tabla de clientes */}
 
+
                     <ClientesTable
 
                         clientes={paginatedData}
@@ -357,26 +402,25 @@ export const ClientesPage = () => {
                         canManage={canManage}
 
                         onEdit={
-
                             canManage
-
                                 ? handleEditarCliente
-
                                 : undefined
-
                         }
 
                         onView={
-
                             canManage
-
                                 ? handleVerCliente
-
                                 : undefined
+                        }
 
+                        onCreateCredit={
+                            canManage
+                                ? handleCrearCredito
+                                : undefined
                         }
 
                     />
+
 
 
                     {/* Paginación */}
@@ -442,6 +486,28 @@ export const ClientesPage = () => {
                 />
 
             )}
+
+
+
+            {/* Modal de crédito */}
+
+            {canManage && clienteCredito !== null && (
+
+                <CreditoFormModal
+
+                    key={clienteCredito.id}
+
+                    isOpen={true}
+
+                    cliente={clienteCredito}
+
+                    onClose={handleCerrarCredito}
+
+                />
+
+            )}
+
+
 
         </div>
 

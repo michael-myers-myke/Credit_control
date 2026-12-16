@@ -2,7 +2,8 @@
 import {
     UserRound,
     Eye,
-    Pencil
+    Pencil,
+    Wallet
 } from 'lucide-react'
 
 import {
@@ -19,7 +20,8 @@ export const ClientesTable = ({
     hasFilters = false,
     canManage = false,
     onView,
-    onEdit
+    onEdit,
+    onCreateCredit
 
 }) => {
 
@@ -160,6 +162,15 @@ export const ClientesTable = ({
                             : `Editar ${cliente.nombre}`
 
 
+                const canCreateCredit =
+                    cliente.ruta_activa === true &&
+                    typeof onCreateCredit === 'function'
+
+                const creditLabel =
+                    cliente.ruta_activa !== true
+                        ? 'Acción no disponible para esta ruta'
+                        : `Nuevo crédito para ${cliente.nombre}`
+
                 return (
 
                     <div className="flex items-center gap-1">
@@ -206,6 +217,37 @@ export const ClientesTable = ({
                             <Pencil size={17} />
 
                         </Button>
+
+
+
+                        {/* Nuevo crédito */}
+
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={!canCreateCredit}
+                            onClick={() => {
+
+                                if (canCreateCredit) {
+
+                                    onCreateCredit(cliente)
+
+                                }
+
+                            }}
+                            aria-label={creditLabel}
+                            title={creditLabel}
+                            className="px-3"
+                        >
+
+                            <Wallet
+                                size={17}
+                                className="shrink-0"
+                                aria-hidden="true"
+                            />
+
+                        </Button>
+
 
                     </div>
 

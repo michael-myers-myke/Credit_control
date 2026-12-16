@@ -3,21 +3,50 @@ import { LoaderCircle } from 'lucide-react'
 
 import { EmptyState } from '../common/EmptyState'
 
+
 export const DataTable = ({
+
   columns = [],
   data = [],
   rowKey = 'id',
   isLoading = false,
+
   emptyTitle = 'No hay registros',
-  emptyDescription = 'No encontramos información disponible.'
+  emptyDescription = 'No encontramos información disponible.',
+
+  // Nuevas propiedades visuales
+  density = 'normal',
+  embedded = false
+
 }) => {
 
+  // 1. Configuración de densidad
+
+  const isCompact = density === 'compact'
+
+  const headerSpacing = isCompact
+    ? 'px-4 py-3'
+    : 'px-5 py-4'
+
+  const cellSpacing = isCompact
+    ? 'px-4 py-2.5'
+    : 'px-5 py-4'
+
+
+  // 2. Configuración del contenedor
+
+  const containerStyles = embedded
+    ? ''
+    : 'border border-border rounded-card shadow-card'
+
+
   return (
-    <div className="
-      w-full overflow-x-auto
-      bg-surface border border-border
-      rounded-card shadow-card
-    ">
+
+    <div className={`
+      w-full min-w-0 overflow-x-auto
+      bg-surface
+      ${containerStyles}
+    `}>
 
       <table className="
         w-full text-sm text-left
@@ -25,46 +54,58 @@ export const DataTable = ({
       ">
 
         {/* Encabezados */}
+
         <thead className="
           bg-background text-muted
           border-b border-border
         ">
 
           <tr>
+
             {columns.map(column => (
 
               <th
                 key={column.key}
                 scope="col"
-                className="
-                  px-5 py-4 font-semibold
-                  whitespace-nowrap
-                "
+                className={`
+                  ${headerSpacing}
+                  font-semibold whitespace-nowrap
+                `}
               >
+
                 {column.header}
+
               </th>
 
             ))}
+
           </tr>
 
         </thead>
 
+
         {/* Contenido */}
+
         <tbody className="divide-y divide-border">
 
           {isLoading ? (
 
             <tr>
+
               <td colSpan={columns.length || 1}>
 
-                <div className="
-                  flex items-center justify-center
-                  gap-3 py-12 text-muted
-                ">
+                <div
+                  role="status"
+                  className="
+                    flex items-center justify-center
+                    gap-3 py-12 text-muted
+                  "
+                >
 
                   <LoaderCircle
                     size={22}
                     className="animate-spin text-primary"
+                    aria-hidden="true"
                   />
 
                   Cargando información...
@@ -72,11 +113,13 @@ export const DataTable = ({
                 </div>
 
               </td>
+
             </tr>
 
           ) : data.length === 0 ? (
 
             <tr>
+
               <td colSpan={columns.length || 1}>
 
                 <EmptyState
@@ -85,6 +128,7 @@ export const DataTable = ({
                 />
 
               </td>
+
             </tr>
 
           ) : (
@@ -103,7 +147,10 @@ export const DataTable = ({
 
                   <td
                     key={column.key}
-                    className="px-5 py-4 text-text"
+                    className={`
+                      ${cellSpacing}
+                      text-text
+                    `}
                   >
 
                     {column.render
@@ -126,5 +173,7 @@ export const DataTable = ({
       </table>
 
     </div>
+
   )
+
 }

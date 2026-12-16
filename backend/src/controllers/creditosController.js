@@ -4,8 +4,7 @@ const {
     listarCreditos,
     listarCreditosPorCobrador,
     obtenerCreditoPorId,
-    obtenerCreditoPorIdYCobrador,
-    listarCuotasPorCredito
+    obtenerCreditoPorIdYCobrador
 } = require('../models/creditosModel');
 
 const {
@@ -35,6 +34,33 @@ const {
     validarMontoPositivo,
     aTexto
 } = require('../utils/dinero');
+
+
+
+// Validar identificadores INTEGER de PostgreSQL
+const normalizarId = valor => {
+
+    if (
+        !['number', 'string'].includes(typeof valor) ||
+        !/^\d+$/.test(String(valor))
+    ) {
+        return null;
+    }
+
+    const id = Number(valor);
+
+    if (
+        !Number.isInteger(id) ||
+        id <= 0 ||
+        id > 2147483647
+    ) {
+        return null;
+    }
+
+    return id;
+
+};
+
 
 
 // Crear crédito
@@ -161,7 +187,7 @@ const crearCreditoController = async (req, res) => {
 
         if (!cliente) {
             return res.status(400).json({
-                msg: 'El cliente no existe o no ha sido encontrado'
+                message: 'El cliente no existe o no ha sido encontrado'
             });
         }
 
@@ -279,19 +305,19 @@ const listarCreditosController = async (req, res) => {
 
 
 // Obtener un crédito y sus cuotas
+// Obtener un crédito y sus cuotas
 const obtenerCreditoController = async (req, res) => {
 
     try {
 
-        const id = Number(req.params.id);
+        const id = normalizarId(req.params.id);
 
-        if (
-            !Number.isInteger(id) ||
-            id <= 0
-        ) {
+        if (id === null) {
+
             return res.status(400).json({
                 message: 'El id debe ser un número válido'
             });
+
         }
 
         const credito = req.user.rol === 'admin'
@@ -303,19 +329,14 @@ const obtenerCreditoController = async (req, res) => {
 
         // No revelar créditos de otras rutas
         if (!credito) {
+
             return res.status(404).json({
                 message: 'Crédito no encontrado'
             });
+
         }
 
-        const cuotas = await listarCuotasPorCredito(
-            id
-        );
-
-        return res.status(200).json({
-            ...credito,
-            cuotas
-        });
+        return res.status(200).json(credito);
 
     } catch (error) {
 
@@ -338,7 +359,15 @@ const anularCreditoController = async (req, res) => {
 
     try {
 
-        const creditoId = Number(req.params.id);
+        const creditoId = normalizarId(req.params.id);
+
+        if (creditoId === null) {
+
+            return res.status(400).json({
+                message: 'El id debe ser un número válido'
+            });
+
+        }
 
         const {
             motivo,
