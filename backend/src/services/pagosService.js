@@ -10,7 +10,20 @@ const {
     marcarCuotaPagada,
     contarCuotasNoPagadas,
     marcarCreditoPago,
+    obtenerPagoPorIdempotencia
 } = require('../models/pagosModel');
+
+
+const {
+    validarClaveIdempotencia
+} = require('../utils/idempotencia');
+
+const {
+    normalizarMonto,
+    coincidenDatosPago
+} = require('../utils/pagoOperacion');
+
+
 const { diaCerrado } = require('../models/cierresModel');
 
 const {
@@ -30,28 +43,46 @@ const {
 
 
 
-const validarUsuarioPago = async (cobradorId, client) => {
+const validarDatosPago = ({
+    cuotaId,
+    monto,
+    metodoPago,
+    cobradorId
+}) => {
 
-    const usuario = await obtenerUsuarioParaActualizar(
-        cobradorId,
-        client
-    );
+    if (
+        !Number.isInteger(cuotaId) ||
+        cuotaId <= 0 ||
+        cuotaId > 2147483647
+    ) {
+        throw new ErrorNegocio(
+            'El ID de la cuota no es válido',
+            400
+        );
+    }
 
-    if (!usuario || !usuario.activo) {
+    if (
+        !Number.isInteger(cobradorId) ||
+        cobradorId <= 0 ||
+        cobradorId > 2147483647
+    ) {
         throw new ErrorNegocio(
             'Usuario no autorizado',
             401
         );
     }
 
-    if (!['admin', 'cobrador'].includes(usuario.rol)) {
+    if (
+        !['efectivo', 'transferencia'].includes(metodoPago)
+    ) {
         throw new ErrorNegocio(
-            'No tienes permisos para registrar pagos',
-            403
+            'Método de pago no permitido',
+            400
         );
     }
 
-    return usuario;
+    return normalizarMonto(monto);
+
 };
 
 
@@ -209,65 +240,97 @@ const fechaColombia = (instante) => {
 
 
 
-const validarDatosPago = ({
-    cuotaId,
-    monto,
-    metodoPago,
-    cobradorId
-}) => {
+
+const recuperarPagoIdempotente = async (
+    pago,
+    datos,
+    usuario,
+    client
+) => {
+
+    const ruta = await obtenerRutaParaActualizar(
+        pago.ruta_id,
+        client
+    );
 
     if (
-        !Number.isInteger(cuotaId) ||
-        cuotaId <= 0 ||
-        cuotaId > 2147483647
+        !ruta ||
+        (
+            usuario.rol === 'cobrador' &&
+            ruta.cobrador_id !== usuario.id
+        )
     ) {
         throw new ErrorNegocio(
-            'El ID de la cuota no es válido',
-            400
+            'Pago no encontrado',
+            404
         );
     }
+
+    if (!coincidenDatosPago(pago, datos)) {
+
+        throw new ErrorNegocio(
+            'La clave de idempotencia ya fue utilizada con datos diferentes',
+            409
+        );
+
+    }
+
+    const contexto = await obtenerContextoCuota(
+        pago.cuota_id,
+        client
+    );
 
     if (
-        !Number.isInteger(cobradorId) ||
-        cobradorId <= 0 ||
-        cobradorId > 2147483647
+        !contexto ||
+        contexto.ruta_id !== ruta.id
     ) {
         throw new ErrorNegocio(
-            'Usuario no autorizado',
-            401
+            'El contexto del pago no es válido',
+            409
         );
     }
+
+    const credito = await obtenerCreditoParaActualizar(
+        contexto.credito_id,
+        client
+    );
+
+    const cuota = await obtenerCuotaParaActualizar(
+        pago.cuota_id,
+        client
+    );
 
     if (
-        !['number', 'string'].includes(typeof monto) ||
-        !/^\d+(\.\d{1,2})?$/.test(String(monto))
+        !credito ||
+        !cuota ||
+        credito.ruta_id !== ruta.id ||
+        cuota.credito_id !== credito.id
     ) {
         throw new ErrorNegocio(
-            'El monto del pago no es válido',
-            400
+            'No fue posible recuperar el contexto del pago',
+            409
         );
     }
 
-    const montoCentavos = aCentavos(monto);
+    const saldo = await obtenerSaldoCuota(
+        client,
+        cuota.id
+    );
 
-    if (
-        montoCentavos <= 0n ||
-        montoCentavos > 999999999999n
-    ) {
-        throw new ErrorNegocio(
-            'El monto está fuera del rango permitido',
-            400
-        );
-    }
+    return {
+        pago,
+        cuota: {
+            id: cuota.id,
+            saldo: aTexto(aCentavos(saldo)),
+            estado: cuota.estado
+        },
+        credito: {
+            id: credito.id,
+            estado: credito.estado
+        },
+        reutilizado: true
+    };
 
-    if (!['efectivo', 'transferencia'].includes(metodoPago)) {
-        throw new ErrorNegocio(
-            'Método de pago no permitido',
-            400
-        );
-    }
-
-    return montoCentavos;
 };
 
 
@@ -276,8 +339,13 @@ const registrarPago = async ({
     cuotaId,
     monto,
     metodoPago,
-    cobradorId
+    cobradorId,
+    idempotencyKey
 }) => {
+
+    const clave = validarClaveIdempotencia(
+        idempotencyKey
+    );
 
     // Validar los datos antes de abrir la transacción
     const montoCentavos = validarDatosPago({
@@ -300,6 +368,34 @@ const registrarPago = async ({
             cobradorId,
             client
         );
+
+        // Recuperar una operación registrada previamente
+        const pagoExistente =
+            await obtenerPagoPorIdempotencia(
+                usuario.id,
+                clave,
+                client
+            );
+
+        if (pagoExistente) {
+
+            const resultado =
+                await recuperarPagoIdempotente(
+                    pagoExistente,
+                    {
+                        cuotaId,
+                        monto,
+                        metodoPago
+                    },
+                    usuario,
+                    client
+                );
+
+            await client.query('COMMIT');
+
+            return resultado;
+
+        }
 
         // 2. Bloquear ruta, crédito y cuota
         const { ruta, credito, cuota } =
@@ -382,7 +478,8 @@ const registrarPago = async ({
             cobradorId: usuario.id,
             monto: aTexto(montoCentavos),
             metodoPago,
-            fechaPago
+            fechaPago,
+            idempotencyKey: clave
         });
 
         if (!pago) {
@@ -456,7 +553,8 @@ const registrarPago = async ({
             credito: {
                 id: credito.id,
                 estado: estadoCredito
-            }
+            },
+            reutilizado: false
         };
 
     } catch (error) {

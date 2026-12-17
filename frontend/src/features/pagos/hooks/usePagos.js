@@ -1,0 +1,101 @@
+import { useQuery } from '@tanstack/react-query'
+
+import {
+    obtenerPagos,
+    obtenerCuotasPendientes,
+    obtenerResumenPagos,
+    obtenerPagosPorCredito
+} from '../api/pagosApi'
+
+
+export const PAGOS_QUERY_KEYS = {
+
+    all: ['pagos'],
+
+    historial: ['pagos', 'historial'],
+
+    pendientes: ['pagos', 'cuotas-pendientes'],
+
+    resumen: ['pagos', 'resumen'],
+
+    credito: id => ['pagos', 'credito', id]
+
+}
+
+
+// Historial general
+export const usePagos = ({ enabled = true } = {}) => {
+
+    return useQuery({
+
+        queryKey: PAGOS_QUERY_KEYS.historial,
+
+        queryFn: obtenerPagos,
+
+        enabled
+
+    })
+
+}
+
+
+// Cuotas pendientes
+export const useCuotasPendientes = ({
+    enabled = true
+} = {}) => {
+
+    return useQuery({
+
+        queryKey: PAGOS_QUERY_KEYS.pendientes,
+
+        queryFn: obtenerCuotasPendientes,
+
+        enabled
+
+    })
+
+}
+
+
+// Indicadores
+export const useResumenPagos = ({
+    enabled = true
+} = {}) => {
+
+    return useQuery({
+
+        queryKey: PAGOS_QUERY_KEYS.resumen,
+
+        queryFn: obtenerResumenPagos,
+
+        enabled
+
+    })
+
+}
+
+
+// Historial por crédito
+export const usePagosPorCredito = (
+    creditoId,
+    { enabled = true } = {}
+) => {
+
+    return useQuery({
+
+        queryKey: PAGOS_QUERY_KEYS.credito(creditoId),
+
+        queryFn: ({ signal }) => obtenerPagosPorCredito({
+            creditoId,
+            signal
+        }),
+
+        enabled:
+            enabled &&
+            Number.isInteger(creditoId) &&
+            creditoId > 0 &&
+            creditoId <= 2147483647
+
+    })
+
+}
