@@ -132,6 +132,7 @@ const calcularCaja = async (
                 FROM gastos
                 WHERE ruta_id = $1
                     AND fecha <= $2::date
+                    AND estado = 'vigente'
             ), 0) AS gastos_acum,
 
             -- MOVIMIENTOS DEL DÍA
@@ -181,6 +182,7 @@ const calcularCaja = async (
                 FROM gastos
                 WHERE ruta_id = $1
                     AND fecha = $2::date
+                    AND estado = 'vigente'
             ), 0) AS gastos_dia`,
 
         [rutaId, fecha]
@@ -332,13 +334,14 @@ const obtenerSaldoMinimoDesdeFecha = async (
 
             UNION ALL
 
-            -- Gastos
+            -- Gastos vigentes
             SELECT
                 fecha,
                 -monto AS importe
             FROM gastos
             WHERE ruta_id = $1
-              AND fecha <= $3::date
+            AND fecha <= $3::date
+            AND estado = 'vigente'
 
         ),
 
