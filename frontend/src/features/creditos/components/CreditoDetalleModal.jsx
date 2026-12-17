@@ -7,7 +7,8 @@ import {
     CalendarDays,
     CircleAlert,
     LoaderCircle,
-    Ban
+    Ban,
+    ReceiptText
 } from 'lucide-react'
 
 import {
@@ -16,6 +17,10 @@ import {
     Button,
     DataTable
 } from '../../../components/ui'
+
+import {
+    CreditoHistorialPagos
+} from './CreditoHistorialPagos'
 
 import {
     ErrorState
@@ -245,8 +250,11 @@ const COLUMNAS_CUOTAS = [
 // Información principal del crédito
 const ContenidoCredito = ({
     credito,
-    isDemo
+    isDemo,
+    usuarioId
 }) => {
+
+    const [activeTab, setActiveTab] = useState('cuotas')
 
     const estado = obtenerConfigEstado(credito)
 
@@ -656,57 +664,135 @@ const ContenidoCredito = ({
 
 
             {/* Calendario de cuotas */}
+            {/* Cuotas e historial de pagos */}
             <section className="
-                min-w-0 rounded-card
-                border border-border
+    min-w-0 rounded-card
+    border border-border
+">
+
+                {/* Navegación interna */}
+                <div
+                    role="group"
+                    aria-label="Información financiera del crédito"
+                    className="
+            flex flex-wrap gap-1
+            border-b border-border
+            px-3 pt-2
+        "
+                >
+
+                    <button
+                        type="button"
+                        aria-pressed={activeTab === 'cuotas'}
+                        onClick={() => setActiveTab('cuotas')}
+                        className={`
+                flex flex-1 items-center
+                justify-center gap-2
+                border-b-2 px-3 py-3
+                text-sm font-medium
+                transition-colors
+
+                ${activeTab === 'cuotas'
+                                ? 'border-primary text-primary'
+                                : 'border-transparent text-muted hover:text-text'
+                            }
+            `}
+                    >
+
+                        <CalendarDays
+                            size={18}
+                            className="shrink-0"
+                        />
+
+                        Plan de cuotas
+
+                    </button>
+
+
+                    <button
+                        type="button"
+                        aria-pressed={activeTab === 'pagos'}
+                        onClick={() => setActiveTab('pagos')}
+                        className={`
+                flex flex-1 items-center
+                justify-center gap-2
+                border-b-2 px-3 py-3
+                text-sm font-medium
+                transition-colors
+
+                ${activeTab === 'pagos'
+                                ? 'border-primary text-primary'
+                                : 'border-transparent text-muted hover:text-text'
+                            }
+            `}
+                    >
+
+                        <ReceiptText
+                            size={18}
+                            className="shrink-0"
+                        />
+
+                        Historial de pagos
+
+                    </button>
+
+                </div>
+
+
+                {activeTab === 'cuotas' ? (
+
+                    <div className="min-w-0">
+
+                        <div className="
+                flex items-center gap-2
+                border-b border-border p-4
             ">
 
-                <div className="
-                    flex items-center gap-2
-                    border-b border-border p-4
+                            <h3 className="
+                    text-sm font-semibold
                 ">
+                                Calendario de cuotas
+                            </h3>
 
-                    <CalendarDays
-                        size={18}
-                        className="text-primary"
+                            <span className="
+                    ml-auto text-xs text-muted
+                ">
+                                {cuotas.length} registros
+                            </span>
+
+                        </div>
+
+                        <div className="
+                min-w-0 overflow-x-auto
+            ">
+
+                            <DataTable
+                                columns={COLUMNAS_CUOTAS}
+                                data={cuotas}
+                                rowKey="id"
+                                density="compact"
+                                embedded={true}
+                                emptyTitle="No hay cuotas disponibles"
+                                emptyDescription="
+                        No se encontraron cuotas
+                        para este crédito.
+                    "
+                            />
+
+                        </div>
+
+                    </div>
+
+                ) : (
+
+                    <CreditoHistorialPagos
+                        key={`${usuarioId}:${credito.id}`}
+                        creditoId={credito.id}
+                        usuarioId={usuarioId}
+                        isDemo={isDemo}
                     />
 
-                    <h3 className="
-                        text-sm font-semibold
-                    ">
-
-                        Calendario de cuotas
-
-                    </h3>
-
-                    <span className="
-                        ml-auto text-xs text-muted
-                    ">
-
-                        {cuotas.length} registros
-
-                    </span>
-
-                </div>
-
-                <div className="
-                    min-w-0 overflow-x-auto
-                ">
-
-                    <DataTable
-                        columns={COLUMNAS_CUOTAS}
-                        data={cuotas}
-                        rowKey="id"
-                        density="compact"
-                        embedded={true}
-                        emptyTitle="No hay cuotas disponibles"
-                        emptyDescription="
-                            No se encontraron cuotas
-                            para este crédito.
-                        "
-                    />
-
-                </div>
+                )}
 
             </section>
 
@@ -1009,8 +1095,8 @@ export const CreditoDetalleModal = ({
             ) : respuestaValida ? (
 
                 mostrarAnulacion &&
-                usuario?.rol === 'admin' &&
-                usuario?.id === usuarioId ? (
+                    usuario?.rol === 'admin' &&
+                    usuario?.id === usuarioId ? (
 
                     <CreditoAnulacionForm
                         credito={credito}
@@ -1024,8 +1110,10 @@ export const CreditoDetalleModal = ({
                 ) : (
 
                     <ContenidoCredito
+                        key={`${usuarioId}:${credito.id}:${isDemo}`}
                         credito={credito}
                         isDemo={isDemo}
+                        usuarioId={usuarioId}
                     />
 
                 )
@@ -1076,19 +1164,19 @@ export const CreditoDetalleModal = ({
                             )
                         ) && (
 
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                loading={query.isFetching}
-                                disabled={isAnulando}
-                                onClick={handleConsultarEstado}
-                            >
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    loading={query.isFetching}
+                                    disabled={isAnulando}
+                                    onClick={handleConsultarEstado}
+                                >
 
-                                Actualizar información
+                                    Actualizar información
 
-                            </Button>
+                                </Button>
 
-                        )}
+                            )}
 
                     </div>
 

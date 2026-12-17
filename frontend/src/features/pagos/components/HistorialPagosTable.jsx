@@ -13,24 +13,36 @@ import {
 export const HistorialPagosTable = ({
     pagos = [],
     isLoading = false,
-    hasFilters = false
+    hasFilters = false,
+    modoDetalle = false
 }) => {
 
     const columns = [
 
         {
             key: 'cliente',
-            header: 'Cliente',
+
+            header: modoDetalle
+                ? 'Pago'
+                : 'Cliente',
 
             render: pago => (
 
                 <div className="whitespace-nowrap">
 
-                    <p className="font-medium text-text">
-                        {pago.cliente}
-                    </p>
+                    {!modoDetalle && (
 
-                    <p className="text-xs text-muted">
+                        <p className="font-medium text-text">
+                            {pago.cliente}
+                        </p>
+
+                    )}
+
+                    <p className={
+                        modoDetalle
+                            ? 'text-sm font-medium text-text'
+                            : 'text-xs text-muted'
+                    }>
                         Pago #{pago.id}
                     </p>
 
@@ -39,38 +51,55 @@ export const HistorialPagosTable = ({
             )
         },
 
-        {
-            key: 'ruta',
-            header: 'Ruta / Ciudad',
+        ...(!modoDetalle ? [
 
-            render: pago => (
+            {
+                key: 'ruta',
+                header: 'Ruta / Ciudad',
 
-                <div className="whitespace-nowrap">
+                render: pago => (
 
-                    <p className="text-sm text-text">
-                        {pago.ruta}
-                    </p>
+                    <div className="whitespace-nowrap">
 
-                    <p className="text-xs text-muted">
-                        {pago.ciudad}
-                    </p>
+                        <p className="text-sm text-text">
+                            {pago.ruta}
+                        </p>
 
-                </div>
+                        <p className="text-xs text-muted">
+                            {pago.ciudad}
+                        </p>
 
-            )
-        },
+                    </div>
+
+                )
+            }
+
+        ] : []),
 
         {
             key: 'credito_id',
-            header: 'Crédito / Cuota',
+
+            header: modoDetalle
+                ? 'Cuota'
+                : 'Crédito / Cuota',
 
             render: pago => (
 
                 <div className="whitespace-nowrap">
 
-                    <p>Crédito #{pago.credito_id}</p>
+                    {!modoDetalle && (
 
-                    <p className="text-xs text-muted">
+                        <p>
+                            Crédito #{pago.credito_id}
+                        </p>
+
+                    )}
+
+                    <p className={
+                        modoDetalle
+                            ? 'text-sm text-text'
+                            : 'text-xs text-muted'
+                    }>
                         Cuota #{pago.numero_cuota}
                     </p>
 
@@ -154,7 +183,9 @@ export const HistorialPagosTable = ({
             emptyDescription={
                 hasFilters
                     ? 'Intenta modificar los filtros.'
-                    : 'Los pagos registrados aparecerán aquí.'
+                    : modoDetalle
+                        ? 'Este crédito todavía no tiene pagos registrados.'
+                        : 'Los pagos registrados aparecerán aquí.'
             }
         />
 
