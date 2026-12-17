@@ -1,23 +1,29 @@
 import {
     axiosClient,
-    validarIdentidadSolicitud
+    capturarSesionSolicitud,
+    validarSesionSolicitud
 } from '../../../api/axiosClient'
 
 import {
     PAGOS_REGISTRO_QA_MODE,
     UUID_V4_REGEX,
+    esIdValido,
     sonDatosPagoValidos,
-    validarPagoConfirmado
+    sonDatosOperacionValidos,
+    validarPagoConfirmado,
+    validarOperacionRemota
 } from '../utils/pagoOperacionUtils'
 
-import { AxiosError } from 'axios'
 
-// Simulación temporal de pérdida de confirmación en QA
-let simularPerdidaConfirmacionQA = true
+// ========================================
+// CONSULTAS
+// ========================================
 
 
-// Obtener historial general
-export const obtenerPagos = async ({ signal } = {}) => {
+// Obtener historial general.
+export const obtenerPagos = async ({
+    signal
+} = {}) => {
 
     const response = await axiosClient.get(
         '/pagos',
@@ -29,7 +35,7 @@ export const obtenerPagos = async ({ signal } = {}) => {
 }
 
 
-// Obtener cuotas pendientes
+// Obtener cuotas pendientes.
 export const obtenerCuotasPendientes = async ({
     signal
 } = {}) => {
@@ -44,7 +50,7 @@ export const obtenerCuotasPendientes = async ({
 }
 
 
-// Obtener indicadores
+// Obtener indicadores.
 export const obtenerResumenPagos = async ({
     signal
 } = {}) => {
@@ -59,7 +65,7 @@ export const obtenerResumenPagos = async ({
 }
 
 
-// Obtener historial por crédito
+// Obtener historial por crédito.
 export const obtenerPagosPorCredito = async ({
     creditoId,
     signal
@@ -74,11 +80,108 @@ export const obtenerPagosPorCredito = async ({
 
 }
 
-const validarSolicitudPago = ({
-    datos,
-    usuarioId,
-    idempotencyKey
+
+// ========================================
+// VALIDACIONES DE OPERACIONES
+// ========================================
+
+
+const validarSolicitudPago = operacion => {
+
+    const {
+        datos,
+        usuarioId,
+        idempotencyKey,
+        version
+    } = operacion ?? {}
+
+    if (
+        !esIdValido(usuarioId) ||
+        typeof idempotencyKey !== 'string' ||
+        !UUID_V4_REGEX.test(idempotencyKey)
+    ) {
+
+        throw new Error(
+            'La identidad de la operación no es válida.'
+        )
+
+    }
+
+    const datosValidos =
+        version === 1
+
+            ? sonDatosPagoValidos(datos)
+
+            : version === 2 &&
+            sonDatosOperacionValidos(datos)
+
+    if (!datosValidos) {
+
+        throw new Error(
+            'Los datos de la operación no son válidos.'
+        )
+
+    }
+
+    const sesion =
+        operacion.sesionEsperada ??
+        capturarSesionSolicitud(usuarioId)
+
+    if (sesion.usuarioId !== usuarioId) {
+
+        throw new Error(
+            'La sesión no corresponde al propietario de la operación.'
+        )
+
+    }
+
+    validarSesionSolicitud(sesion)
+
+    return sesion
+}
+
+
+const configurarSolicitudProtegida = sesion => ({
+
+    usuarioEsperadoId: sesion.usuarioId,
+
+    tokenEsperado: sesion.token,
+
+    sessionIdEsperado: sesion.sessionId
+
+})
+
+
+const validarSesionRespuesta = ({
+    response,
+    sesionOriginal
 }) => {
+
+    validarSesionSolicitud(sesionOriginal)
+
+    if (
+        response.config?.tokenSolicitud !==
+        sesionOriginal.token ||
+
+        response.config?.sessionIdSolicitud !==
+        sesionOriginal.sessionId
+    ) {
+
+        throw new Error(
+            'La respuesta pertenece a una sesión diferente.'
+        )
+
+    }
+
+}
+
+
+// ========================================
+// REGISTRO DE PAGOS
+// ========================================
+
+
+export const registrarPago = async operacion => {
 
     if (!PAGOS_REGISTRO_QA_MODE) {
 
@@ -88,24 +191,13 @@ const validarSolicitudPago = ({
 
     }
 
-    if (
-        typeof idempotencyKey !== 'string' ||
-        !UUID_V4_REGEX.test(idempotencyKey) ||
-        !sonDatosPagoValidos(datos)
-    ) {
+    if (operacion?.version !== 2) {
 
         throw new Error(
-            'Los datos de la operación no son válidos.'
+            'Esta operación antigua solo puede verificarse.'
         )
 
     }
-
-    return validarIdentidadSolicitud(usuarioId)
-
-}
-
-
-export const registrarPago = async operacion => {
 
     const {
         datos,
@@ -113,7 +205,7 @@ export const registrarPago = async operacion => {
         idempotencyKey
     } = operacion
 
-    const tokenOriginal =
+    const sesionOriginal =
         validarSolicitudPago(operacion)
 
     const response = await axiosClient.post(
@@ -123,7 +215,9 @@ export const registrarPago = async operacion => {
         datos,
 
         {
-            usuarioEsperadoId: usuarioId,
+            ...configurarSolicitudProtegida(
+                sesionOriginal
+            ),
 
             headers: {
                 'Idempotency-Key': idempotencyKey
@@ -132,44 +226,10 @@ export const registrarPago = async operacion => {
 
     )
 
-
-    // Simular pérdida de confirmación después del registro
-    if (
-        import.meta.env.DEV &&
-        PAGOS_REGISTRO_QA_MODE &&
-        simularPerdidaConfirmacionQA &&
-        response.status === 201
-    ) {
-
-        simularPerdidaConfirmacionQA = false
-
-        console.warn(
-            '[QA] Pérdida de confirmación simulada.',
-            {
-                pagoId: response.data?.pago?.id,
-                idempotencyKey
-            }
-        )
-
-        throw new AxiosError(
-            'Pérdida de confirmación simulada en QA',
-            'ERR_NETWORK',
-            response.config,
-            response.request
-        )
-
-    }
-
-    if (
-        validarIdentidadSolicitud(usuarioId) !== tokenOriginal ||
-        response.config?.tokenSolicitud !== tokenOriginal
-    ) {
-
-        throw new Error(
-            'La sesión cambió durante la operación.'
-        )
-
-    }
+    validarSesionRespuesta({
+        response,
+        sesionOriginal
+    })
 
     if (![200, 201].includes(response.status)) {
 
@@ -182,23 +242,38 @@ export const registrarPago = async operacion => {
     const pago = validarPagoConfirmado({
 
         pago: response.data?.pago,
+
         datos,
+
         usuarioId
 
     })
 
     return {
-
         pago,
-
         reutilizado: response.status === 200
-
     }
 
 }
 
 
+// ========================================
+// RECUPERACIÓN DE OPERACIONES
+// ========================================
+
+
 export const verificarOperacionPago = async operacion => {
+
+    if (!import.meta.env.DEV) {
+
+        throw new Error(
+            'La recuperación de operaciones QA está deshabilitada.'
+        )
+
+    }
+
+    const sesionOriginal =
+        validarSolicitudPago(operacion)
 
     const {
         datos,
@@ -206,29 +281,20 @@ export const verificarOperacionPago = async operacion => {
         idempotencyKey
     } = operacion
 
-    const tokenOriginal =
-        validarSolicitudPago(operacion)
-
     const response = await axiosClient.get(
 
         `/pagos/operaciones/${idempotencyKey}`,
 
-        {
-            usuarioEsperadoId: usuarioId
-        }
+        configurarSolicitudProtegida(
+            sesionOriginal
+        )
 
     )
 
-    if (
-        validarIdentidadSolicitud(usuarioId) !== tokenOriginal ||
-        response.config?.tokenSolicitud !== tokenOriginal
-    ) {
-
-        throw new Error(
-            'La sesión cambió durante la verificación.'
-        )
-
-    }
+    validarSesionRespuesta({
+        response,
+        sesionOriginal
+    })
 
     if (response.status !== 200) {
 
@@ -248,25 +314,256 @@ export const verificarOperacionPago = async operacion => {
 
     }
 
-    if (resultado?.estado !== 'registrada') {
+    if (resultado?.estado === 'registrada') {
+
+        return {
+
+            estado: 'registrada',
+
+            pago: validarPagoConfirmado({
+
+                pago: resultado.pago,
+
+                datos,
+
+                usuarioId
+
+            })
+
+        }
+
+    }
+
+    if (
+        [
+            'pendiente',
+            'rechazada',
+            'descartada',
+            'desactualizada'
+        ].includes(resultado?.estado)
+    ) {
+
+        const operacionRemota =
+            validarOperacionRemota({
+
+                operacion: resultado.operacion,
+
+                original: operacion
+
+            })
+
+        if (
+            operacionRemota.estado !== resultado.estado
+        ) {
+
+            throw new Error(
+                'El estado de la operación no coincide con la respuesta.'
+            )
+
+        }
+
+        if (
+            resultado.estado === 'desactualizada' &&
+            (
+                operacion.version !== 2 ||
+                operacionRemota.codigo_rechazo !==
+                'SALDO_DESACTUALIZADO'
+            )
+        ) {
+
+            throw new Error(
+                'La resolución por saldo desactualizado no es válida.'
+            )
+
+        }
+
+        return {
+
+            estado: resultado.estado,
+
+            operacion: operacionRemota
+
+        }
+
+    }
+
+    throw new Error(
+        'El estado de la operación no es válido.'
+    )
+
+}
+
+
+// ========================================
+// REVISIÓN ADMINISTRATIVA
+// ========================================
+
+
+export const obtenerOperacionesRevision = async ({
+    administradorId,
+    signal
+}) => {
+
+    const sesionOriginal =
+        capturarSesionSolicitud(administradorId)
+
+    const response = await axiosClient.get(
+
+        '/pagos/operaciones/revision',
+
+        {
+            signal,
+
+            ...configurarSolicitudProtegida(
+                sesionOriginal
+            )
+        }
+
+    )
+
+    validarSesionRespuesta({
+        response,
+        sesionOriginal
+    })
+
+    if (
+        response.status !== 200 ||
+        !Array.isArray(response.data)
+    ) {
 
         throw new Error(
-            'El estado de la operación no es válido.'
+            'La respuesta de operaciones no es válida.'
+        )
+
+    }
+
+    return response.data
+
+}
+
+
+export const descartarOperacionPago = async ({
+    administradorId,
+    operacion,
+    motivo,
+    sesionEsperada
+}) => {
+
+    if (!PAGOS_REGISTRO_QA_MODE) {
+
+        throw new Error(
+            'La resolución administrativa QA está deshabilitada.'
+        )
+
+    }
+
+    if (
+        !esIdValido(operacion?.usuarioId) ||
+        typeof operacion?.idempotencyKey !== 'string' ||
+        !UUID_V4_REGEX.test(
+            operacion.idempotencyKey
+        ) ||
+        !(
+            (
+                operacion.version === 1 &&
+                sonDatosPagoValidos(operacion.datos) &&
+                operacion.datos.saldo_esperado == null
+            ) ||
+            (
+                operacion.version === 2 &&
+                sonDatosOperacionValidos(operacion.datos)
+            )
+        )
+    ) {
+
+        throw new Error(
+            'Los datos de la operación no son válidos.'
+        )
+
+    }
+
+    if (
+        typeof motivo !== 'string' ||
+        motivo.trim().length < 10 ||
+        motivo.trim().length > 500
+    ) {
+
+        throw new Error(
+            'El motivo debe contener entre 10 y 500 caracteres.'
+        )
+
+    }
+
+    const sesionOriginal =
+        sesionEsperada ??
+        capturarSesionSolicitud(administradorId)
+
+    if (
+        sesionOriginal.usuarioId !== administradorId
+    ) {
+
+        throw new Error(
+            'La sesión administrativa no coincide.'
+        )
+
+    }
+
+    validarSesionSolicitud(sesionOriginal)
+
+    const response = await axiosClient.patch(
+
+        `/pagos/operaciones/${operacion.usuarioId}/${operacion.idempotencyKey}/descartar`,
+
+        {
+            ...operacion.datos,
+
+            motivo: motivo.trim()
+        },
+
+        configurarSolicitudProtegida(
+            sesionOriginal
+        )
+
+    )
+
+    validarSesionRespuesta({
+        response,
+        sesionOriginal
+    })
+
+    if (
+        response.status !== 200 ||
+        response.data?.estado !== 'descartada'
+    ) {
+
+        throw new Error(
+            'No fue posible confirmar el descarte.'
+        )
+
+    }
+
+    const operacionRemota =
+        validarOperacionRemota({
+
+            operacion: response.data.operacion,
+
+            original: operacion
+
+        })
+
+    if (operacionRemota.estado !== 'descartada') {
+
+        throw new Error(
+            'El estado de resolución no es válido.'
         )
 
     }
 
     return {
 
-        estado: 'registrada',
+        estado: 'descartada',
 
-        pago: validarPagoConfirmado({
-
-            pago: resultado.pago,
-            datos,
-            usuarioId
-
-        })
+        operacion: operacionRemota
 
     }
 

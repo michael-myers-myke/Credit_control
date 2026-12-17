@@ -1,52 +1,87 @@
-import { jwtDecode } from 'jwt-decode';
+import { jwtDecode } from 'jwt-decode'
+
+const STORAGE_KEY = 'credit_control_session'
 
 
-const STORAGE_KEY = 'credit_control_session';
+// Guardar una nueva sesión.
+export const saveSession = session => {
 
+    const nuevaSesion = {
+        ...session,
+        sessionId: crypto.randomUUID()
+    }
 
-//Guardar Sesion
-export const saveSession = (session) => {
     sessionStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify(session)
+        JSON.stringify(nuevaSesion)
     )
+
 }
 
 
-//Obtener la sesion del usuario
+// Obtener la sesión actual.
 export const getSession = () => {
-    try {
-        const session = sessionStorage.getItem(STORAGE_KEY);
-
-        return session ? JSON.parse(session) : null
-    } catch  {
-        return null
-    }
-}
-
-//Obtener el token mediante la session
-export const getToken = () => {
-    return getSession()?.token ?? null;
-}
-
-
-//Eliminar Session (cerrar sesion)
-export const clearSession = () => {
-    sessionStorage.removeItem(STORAGE_KEY);
-}
-
-
-//Verificar expiracion del token
-export const isTokenValid = (token) => {
-    if(!token) return false
 
     try {
-        const decoded = jwtDecode(token);
 
-        return(
-            typeof decoded.exp === 'number' && decoded.exp * 1000 > Date.now()
-        )
+        const session =
+            sessionStorage.getItem(STORAGE_KEY)
+
+        return session
+            ? JSON.parse(session)
+            : null
+
     } catch {
-        return false
+
+        return null
+
     }
+
+}
+
+
+// Obtener token.
+export const getToken = () => {
+
+    return getSession()?.token ?? null
+
+}
+
+
+// Obtener identificador de sesión.
+export const getSessionId = () => {
+
+    return getSession()?.sessionId ?? null
+
+}
+
+
+// Eliminar sesión.
+export const clearSession = () => {
+
+    sessionStorage.removeItem(STORAGE_KEY)
+
+}
+
+
+// Verificar expiración del token.
+export const isTokenValid = token => {
+
+    if (!token) return false
+
+    try {
+
+        const decoded = jwtDecode(token)
+
+        return (
+            typeof decoded.exp === 'number' &&
+            decoded.exp * 1000 > Date.now()
+        )
+
+    } catch {
+
+        return false
+
+    }
+
 }

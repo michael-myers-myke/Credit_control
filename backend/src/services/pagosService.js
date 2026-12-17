@@ -15,6 +15,16 @@ const {
 
 
 const {
+    obtenerOperacionPago,
+    crearOperacionPago,
+    marcarOperacionRegistrada,
+    marcarOperacionRechazada,
+    descartarOperacionPago,
+    crearOperacionHistoricaDescartada
+} = require('../models/pagosOperacionesModel');
+
+
+const {
     validarClaveIdempotencia
 } = require('../utils/idempotencia');
 
@@ -160,13 +170,6 @@ const bloquearContextoPago = async (
         );
     }
 
-    // Validar que la ruta esté activa
-    if (!ruta.activa) {
-        throw new ErrorNegocio(
-            'No puedes registrar pagos en una ruta inactiva',
-            409
-        );
-    }
 
     // 3. Bloquear el crédito
     const credito = await obtenerCreditoParaActualizar(
@@ -364,26 +367,630 @@ const recuperarPagoIdempotente = async (
 };
 
 
+const validarSaldoEsperado = (
+    saldoEsperado,
+    montoCentavos
+) => {
+
+    const saldoCentavos = normalizarMonto(saldoEsperado);
+
+    if (saldoCentavos < montoCentavos) {
+        throw new ErrorNegocio(
+            'El monto supera el saldo esperado',
+            400
+        );
+    }
+
+    return saldoCentavos;
+
+};
+
+
+const validarDatosOperacion = (
+    operacion,
+    datos
+) => {
+
+    const saldoCoincide =
+        operacion.saldo_esperado === null
+
+            ? (
+                datos.saldoEsperado == null ||
+                operacion.estado === 'registrada'
+            )
+
+            : (
+                datos.saldoEsperado != null &&
+                normalizarMonto(
+                    operacion.saldo_esperado
+                ) === normalizarMonto(
+                    datos.saldoEsperado
+                )
+            );
+
+    const coinciden =
+        coincidenDatosPago(operacion, datos) &&
+        saldoCoincide;
+
+    if (!coinciden) {
+
+        throw new ErrorNegocio(
+            'La clave ya fue utilizada con datos diferentes',
+            409,
+            'IDEMPOTENCIA_CONFLICTO'
+        );
+
+    }
+
+};
+
+
+const validarEstadoOperacion = operacion => {
+
+    if (operacion.estado === 'desactualizada') {
+
+        throw new ErrorNegocio(
+            'El saldo cambió. Verifica la operación y confirma un nuevo formulario',
+            409,
+            'OPERACION_DESACTUALIZADA'
+        );
+
+    }
+
+    if (operacion.estado === 'descartada') {
+
+        throw new ErrorNegocio(
+            'La operación fue descartada administrativamente',
+            409,
+            'OPERACION_DESCARTADA'
+        );
+
+    }
+
+    if (operacion.estado === 'rechazada') {
+
+        throw new ErrorNegocio(
+            'La operación requiere revisión administrativa',
+            409,
+            'OPERACION_RECHAZADA'
+        );
+
+    }
+
+    if (operacion.estado !== 'pendiente') {
+
+        throw new Error(
+            'Inconsistencia en el estado de la operación'
+        );
+
+    }
+
+};
+
 
 const registrarPago = async ({
     cuotaId,
     monto,
     metodoPago,
     cobradorId,
-    idempotencyKey
+    idempotencyKey,
+    saldoEsperado
 }) => {
 
     const clave = validarClaveIdempotencia(
         idempotencyKey
     );
 
-    // Validar los datos antes de abrir la transacción
     const montoCentavos = validarDatosPago({
         cuotaId,
         monto,
         metodoPago,
         cobradorId
     });
+
+    const datos = {
+        cuotaId,
+        monto,
+        metodoPago,
+        saldoEsperado
+    };
+
+    const client = await pool.connect();
+
+    let errorRollback;
+    let transaccionAbierta = false;
+
+    try {
+
+        await client.query('BEGIN');
+
+        transaccionAbierta = true;
+
+        // 1. Bloquear al usuario propietario
+        const usuario = await validarUsuarioPago(
+            cobradorId,
+            client
+        );
+
+        // 2. Consultar operación y pago existentes
+        let operacion = await obtenerOperacionPago(
+            usuario.id,
+            clave,
+            client
+        );
+
+        const pagoExistente =
+            await obtenerPagoPorIdempotencia(
+                usuario.id,
+                clave,
+                client
+            );
+
+        if (operacion) {
+            validarDatosOperacion(operacion, datos);
+        }
+
+        // 3. Recuperar pagos previamente registrados
+        if (pagoExistente) {
+
+            if (
+                !operacion ||
+                operacion.estado !== 'registrada' ||
+                operacion.pago_id !== pagoExistente.id
+            ) {
+                throw new Error(
+                    'Inconsistencia en la operación registrada'
+                );
+            }
+
+            const resultado =
+                await recuperarPagoIdempotente(
+                    pagoExistente,
+                    datos,
+                    usuario,
+                    client
+                );
+
+            await client.query('COMMIT');
+
+            transaccionAbierta = false;
+
+            return resultado;
+
+        }
+
+        // 4. Impedir operaciones terminales
+        if (operacion) {
+            validarEstadoOperacion(operacion);
+        }
+
+        // 5. Validar saldo esperado
+        const saldoEsperadoCentavos =
+            validarSaldoEsperado(
+                saldoEsperado,
+                montoCentavos
+            );
+
+        // 6. Bloquear contexto financiero
+        const { ruta, credito, cuota } =
+            await bloquearContextoPago(
+                cuotaId,
+                usuario,
+                client
+            );
+
+        // 7. Persistir operación
+        if (!operacion) {
+
+            operacion = await crearOperacionPago(
+                client,
+                {
+                    usuarioId: usuario.id,
+                    idempotencyKey: clave,
+                    cuotaId,
+                    monto: aTexto(montoCentavos),
+                    metodoPago,
+                    saldoEsperado: aTexto(
+                        saldoEsperadoCentavos
+                    )
+                }
+            );
+
+        }
+
+        await client.query(
+            'SAVEPOINT registro_financiero'
+        );
+
+        let resultado;
+
+        try {
+
+            const fechaPago = new Date();
+
+            const fechaOperacion =
+                fechaColombia(fechaPago);
+
+            // 8. Validar elegibilidad financiera bajo bloqueo.
+
+            if (!ruta.activa) {
+
+                throw new ErrorNegocio(
+                    'No puedes registrar pagos en una ruta inactiva',
+                    409,
+                    'RUTA_INACTIVA'
+                );
+
+            }
+
+            if (
+                !['activo', 'mora', 'pagado'].includes(
+                    credito.estado
+                )
+            ) {
+
+                throw new ErrorNegocio(
+                    `El crédito está ${credito.estado}`,
+                    409,
+                    'CREDITO_NO_EXIGIBLE'
+                );
+
+            }
+
+            if (
+                credito.fecha_desembolso >
+                fechaOperacion
+            ) {
+
+                throw new ErrorNegocio(
+                    'El crédito tiene desembolso futuro',
+                    409,
+                    'DESEMBOLSO_FUTURO'
+                );
+
+            }
+
+            if (
+                await diaCerrado(
+                    ruta.id,
+                    fechaOperacion,
+                    client
+                )
+            ) {
+
+                throw new ErrorNegocio(
+                    'El día está cerrado para esta ruta',
+                    409,
+                    'DIA_CERRADO'
+                );
+
+            }
+
+
+            // 9. Consultar el saldo real bajo bloqueo.
+
+            const saldoCentavos = aCentavos(
+                await obtenerSaldoCuota(
+                    client,
+                    cuota.id
+                )
+            );
+
+            if (saldoCentavos < 0n) {
+
+                throw new Error(
+                    'Inconsistencia: la cuota tiene saldo negativo'
+                );
+
+            }
+
+            if (
+                saldoCentavos !==
+                saldoEsperadoCentavos
+            ) {
+
+                throw new ErrorNegocio(
+                    'El saldo de la cuota ha cambiado',
+                    409,
+                    'SALDO_DESACTUALIZADO',
+                    {
+                        saldo_actual: aTexto(
+                            saldoCentavos
+                        )
+                    }
+                );
+
+            }
+
+            if (
+                !['activo', 'mora'].includes(
+                    credito.estado
+                )
+            ) {
+
+                throw new ErrorNegocio(
+                    `El crédito está ${credito.estado}`,
+                    409,
+                    'CREDITO_NO_EXIGIBLE'
+                );
+
+            }
+
+            if (
+                !['pendiente', 'mora'].includes(
+                    cuota.estado
+                )
+            ) {
+
+                throw new ErrorNegocio(
+                    `La cuota está ${cuota.estado}`,
+                    409,
+                    'CUOTA_NO_EXIGIBLE'
+                );
+
+            }
+
+            if (saldoCentavos <= 0n) {
+
+                throw new ErrorNegocio(
+                    'La cuota no tiene saldo pendiente',
+                    409,
+                    'CUOTA_SIN_SALDO'
+                );
+
+            }
+
+            if (montoCentavos > saldoCentavos) {
+
+                throw new ErrorNegocio(
+                    'El monto excede el saldo',
+                    400,
+                    'MONTO_EXCEDE_SALDO'
+                );
+
+            }
+
+            // 10. Registrar pago
+            const pago = await insertarPago(
+                client,
+                {
+                    cuotaId: cuota.id,
+                    rutaId: ruta.id,
+                    cobradorId: usuario.id,
+                    monto: aTexto(montoCentavos),
+                    metodoPago,
+                    fechaPago,
+                    idempotencyKey: clave
+                }
+            );
+
+            if (!pago) {
+                throw new Error(
+                    'No fue posible registrar el pago'
+                );
+            }
+
+            const nuevoSaldoCentavos =
+                saldoCentavos - montoCentavos;
+
+            let estadoCuota = cuota.estado;
+
+            let estadoCredito = credito.estado;
+
+            // 11. Actualizar cuota y crédito
+            if (nuevoSaldoCentavos === 0n) {
+
+                const cuotaActualizada =
+                    await marcarCuotaPagada(
+                        client,
+                        cuota.id
+                    );
+
+                if (!cuotaActualizada) {
+
+                    throw new Error(
+                        'No fue posible actualizar la cuota'
+                    );
+
+                }
+
+                estadoCuota =
+                    cuotaActualizada.estado;
+
+                const pendientes =
+                    await contarCuotasNoPagadas(
+                        client,
+                        credito.id
+                    );
+
+                if (pendientes === 0) {
+
+                    const creditoActualizado =
+                        await marcarCreditoPago(
+                            client,
+                            credito.id
+                        );
+
+                    if (!creditoActualizado) {
+
+                        throw new Error(
+                            'No fue posible actualizar el crédito'
+                        );
+
+                    }
+
+                    estadoCredito =
+                        creditoActualizado.estado;
+
+                }
+
+            }
+
+            // 12. Confirmar operación
+            const operacionRegistrada =
+                await marcarOperacionRegistrada(
+                    client,
+                    operacion.id,
+                    pago.id
+                );
+
+            if (!operacionRegistrada) {
+
+                throw new Error(
+                    'No fue posible confirmar la operación'
+                );
+
+            }
+
+            resultado = {
+                pago,
+                cuota: {
+                    id: cuota.id,
+                    saldo: aTexto(
+                        nuevoSaldoCentavos
+                    ),
+                    estado: estadoCuota
+                },
+                credito: {
+                    id: credito.id,
+                    estado: estadoCredito
+                },
+                reutilizado: false
+            };
+
+        } catch (error) {
+
+            // Los errores inesperados provocan
+            // rollback completo.
+            if (!(error instanceof ErrorNegocio)) {
+                throw error;
+            }
+
+            // Revertir cambios financieros.
+            await client.query(
+                'ROLLBACK TO SAVEPOINT registro_financiero'
+            );
+
+            const rechazada =
+                await marcarOperacionRechazada(
+                    client,
+                    operacion.id,
+                    error.codigo ?? 'RECHAZO_NEGOCIO'
+                );
+
+            if (!rechazada) {
+
+                throw new Error(
+                    'No fue posible persistir el rechazo'
+                );
+
+            }
+
+            // Conservar únicamente el rechazo.
+            await client.query('COMMIT');
+
+            transaccionAbierta = false;
+
+            throw error;
+
+        }
+
+        await client.query('COMMIT');
+
+        transaccionAbierta = false;
+
+        return resultado;
+
+    } catch (error) {
+
+        if (transaccionAbierta) {
+
+            try {
+
+                await client.query('ROLLBACK');
+
+            } catch (rollbackError) {
+
+                errorRollback = rollbackError;
+
+                console.error(
+                    'Error al revertir el pago:',
+                    rollbackError
+                );
+
+            }
+
+        }
+
+        throw error;
+
+    } finally {
+
+        client.release(errorRollback);
+
+    }
+
+};
+
+
+
+const resolverDescarteOperacion = async ({
+    administradorId,
+    usuarioId,
+    idempotencyKey,
+    cuotaId,
+    monto,
+    metodoPago,
+    saldoEsperado,
+    motivo
+}) => {
+
+    const clave = validarClaveIdempotencia(
+        idempotencyKey
+    );
+
+    const montoCentavos = validarDatosPago({
+        cuotaId,
+        monto,
+        metodoPago,
+        cobradorId: usuarioId
+    });
+
+    if (
+        typeof motivo !== 'string' ||
+        motivo.trim().length < 10 ||
+        motivo.trim().length > 500
+    ) {
+
+        throw new ErrorNegocio(
+            'El motivo debe contener entre 10 y 500 caracteres',
+            400
+        );
+
+    }
+
+    if (
+        !Number.isInteger(administradorId) ||
+        administradorId <= 0 ||
+        administradorId > 2147483647
+    ) {
+
+        throw new ErrorNegocio(
+            'Administrador no autorizado',
+            403
+        );
+
+    }
+
+    const saldoCentavos =
+        saldoEsperado == null
+
+            ? null
+
+            : validarSaldoEsperado(
+                saldoEsperado,
+                montoCentavos
+            );
 
     const client = await pool.connect();
 
@@ -393,199 +1000,203 @@ const registrarPago = async ({
 
         await client.query('BEGIN');
 
-        // 1. Validar y bloquear al usuario
-        const usuario = await validarUsuarioPago(
-            cobradorId,
-            client
-        );
+        // Bloquear usuarios en orden ascendente.
+        const ids = [
+            ...new Set([
+                administradorId,
+                usuarioId
+            ])
+        ].sort((a, b) => a - b);
 
-        // Recuperar una operación registrada previamente
-        const pagoExistente =
+        const usuarios = new Map();
+
+        for (const id of ids) {
+
+            const usuario =
+                await obtenerUsuarioParaActualizar(
+                    id,
+                    client
+                );
+
+            usuarios.set(id, usuario);
+
+        }
+
+        const administrador =
+            usuarios.get(administradorId);
+
+        const propietario =
+            usuarios.get(usuarioId);
+
+        if (
+            !administrador ||
+            !administrador.activo ||
+            administrador.rol !== 'admin'
+        ) {
+
+            throw new ErrorNegocio(
+                'No tienes permisos para resolver operaciones',
+                403
+            );
+
+        }
+
+        if (!propietario) {
+
+            throw new ErrorNegocio(
+                'Usuario propietario no encontrado',
+                404
+            );
+
+        }
+
+        const pago =
             await obtenerPagoPorIdempotencia(
-                usuario.id,
+                usuarioId,
                 clave,
                 client
             );
 
-        if (pagoExistente) {
+        if (pago) {
 
-            const resultado =
-                await recuperarPagoIdempotente(
-                    pagoExistente,
-                    {
-                        cuotaId,
-                        monto,
-                        metodoPago
-                    },
-                    usuario,
+            throw new ErrorNegocio(
+                'La operación tiene un pago registrado',
+                409,
+                'OPERACION_REGISTRADA'
+            );
+
+        }
+
+        let operacion =
+            await obtenerOperacionPago(
+                usuarioId,
+                clave,
+                client
+            );
+
+        if (operacion) {
+
+            validarDatosOperacion(
+                operacion,
+                {
+                    cuotaId,
+                    monto,
+                    metodoPago,
+                    saldoEsperado
+                }
+            );
+
+            if (operacion.estado === 'descartada') {
+
+                await client.query('COMMIT');
+
+                return operacion;
+
+            }
+
+            if (operacion.estado === 'registrada') {
+
+                throw new Error(
+                    'Inconsistencia en la operación'
+                );
+
+            }
+
+            if (operacion.estado === 'desactualizada') {
+
+                throw new ErrorNegocio(
+                    'La operación ya está cerrada por saldo desactualizado',
+                    409,
+                    'OPERACION_DESACTUALIZADA'
+                );
+
+            }
+
+        } else {
+
+            const contexto =
+                await obtenerContextoCuota(
+                    cuotaId,
                     client
                 );
 
-            await client.query('COMMIT');
+            if (!contexto) {
 
-            return resultado;
-
-        }
-
-        // 2. Bloquear ruta, crédito y cuota
-        const { ruta, credito, cuota } =
-            await bloquearContextoPago(
-                cuotaId,
-                usuario,
-                client
-            );
-
-        // 3. Generar la fecha de la operación
-        const fechaPago = new Date();
-
-        const fechaOperacion =
-            fechaColombia(fechaPago);
-
-        // 4. Validar estado del crédito
-        if (!['activo', 'mora'].includes(credito.estado)) {
-            throw new ErrorNegocio(
-                `El crédito está ${credito.estado}`,
-                409
-            );
-        }
-
-        // 5. Validar estado de la cuota
-        if (!['pendiente', 'mora'].includes(cuota.estado)) {
-            throw new ErrorNegocio(
-                `La cuota está ${cuota.estado}`,
-                409
-            );
-        }
-
-        // Validar fecha del desembolso
-        if (credito.fecha_desembolso > fechaOperacion) {
-            throw new ErrorNegocio(
-                'El crédito tiene una fecha de desembolso futura',
-                409
-            );
-        }
-
-        // 6. Validar cierre contable
-        if (
-            await diaCerrado(
-                ruta.id,
-                fechaOperacion,
-                client
-            )
-        ) {
-            throw new ErrorNegocio(
-                'El día está cerrado para esta ruta',
-                409
-            );
-        }
-
-        // 7. Consultar saldo pendiente
-        const saldoCentavos = aCentavos(
-            await obtenerSaldoCuota(
-                client,
-                cuota.id
-            )
-        );
-
-        if (saldoCentavos <= 0n) {
-            throw new ErrorNegocio(
-                'La cuota no tiene saldo pendiente',
-                409
-            );
-        }
-
-        if (montoCentavos > saldoCentavos) {
-            throw new ErrorNegocio(
-                `El monto excede el saldo de la cuota (${aTexto(saldoCentavos)})`,
-                400
-            );
-        }
-
-        // 8. Registrar el pago
-        const pago = await insertarPago(client, {
-            cuotaId: cuota.id,
-            rutaId: ruta.id,
-            cobradorId: usuario.id,
-            monto: aTexto(montoCentavos),
-            metodoPago,
-            fechaPago,
-            idempotencyKey: clave
-        });
-
-        if (!pago) {
-            throw new ErrorNegocio(
-                'No fue posible registrar el pago',
-                409
-            );
-        }
-
-        // Calcular el nuevo saldo
-        const nuevoSaldoCentavos =
-            saldoCentavos - montoCentavos;
-
-        let estadoCuota = cuota.estado;
-        let estadoCredito = credito.estado;
-
-        // 9. Actualizar cuota si fue pagada completamente
-        if (nuevoSaldoCentavos === 0n) {
-
-            const cuotaActualizada =
-                await marcarCuotaPagada(
-                    client,
-                    cuota.id
-                );
-
-            if (!cuotaActualizada) {
                 throw new ErrorNegocio(
-                    'No fue posible actualizar la cuota',
-                    409
+                    'Cuota no encontrada',
+                    404
                 );
+
             }
 
-            estadoCuota = cuotaActualizada.estado;
+            if (saldoCentavos === null) {
 
-            // Consultar cuotas pendientes del crédito
-            const pendientes =
-                await contarCuotasNoPagadas(
-                    client,
-                    credito.id
-                );
-
-            // Actualizar crédito si todas están pagadas
-            if (pendientes === 0) {
-
-                const creditoActualizado =
-                    await marcarCreditoPago(
+                const historicaDescartada =
+                    await crearOperacionHistoricaDescartada(
                         client,
-                        credito.id
+                        {
+                            usuarioId,
+                            idempotencyKey: clave,
+                            cuotaId,
+                            monto: aTexto(montoCentavos),
+                            metodoPago,
+                            administradorId,
+                            motivo: motivo.trim()
+                        }
                     );
 
-                if (!creditoActualizado) {
-                    throw new ErrorNegocio(
-                        'No fue posible actualizar el crédito',
-                        409
+                if (!historicaDescartada) {
+
+                    throw new Error(
+                        'No fue posible resolver la operación histórica'
                     );
+
                 }
 
-                estadoCredito = creditoActualizado.estado;
+                await client.query('COMMIT');
+
+                return historicaDescartada;
+
             }
+
+            operacion = await crearOperacionPago(
+                client,
+                {
+                    usuarioId,
+                    idempotencyKey: clave,
+                    cuotaId,
+                    monto: aTexto(montoCentavos),
+                    metodoPago,
+                    saldoEsperado: aTexto(
+                        saldoCentavos
+                    )
+                }
+            );
+
+        }
+
+        const descartada =
+            await descartarOperacionPago(
+                client,
+                {
+                    operacionId: operacion.id,
+                    administradorId,
+                    motivo: motivo.trim()
+                }
+            );
+
+        if (!descartada) {
+
+            throw new ErrorNegocio(
+                'No fue posible descartar la operación',
+                409
+            );
+
         }
 
         await client.query('COMMIT');
 
-        return {
-            pago,
-            cuota: {
-                id: cuota.id,
-                saldo: aTexto(nuevoSaldoCentavos),
-                estado: estadoCuota
-            },
-            credito: {
-                id: credito.id,
-                estado: estadoCredito
-            },
-            reutilizado: false
-        };
+        return descartada;
 
     } catch (error) {
 
@@ -598,9 +1209,10 @@ const registrarPago = async ({
             errorRollback = rollbackError;
 
             console.error(
-                'Error al revertir la transacción de pago:',
+                'Error al revertir el descarte:',
                 rollbackError
             );
+
         }
 
         throw error;
@@ -610,9 +1222,8 @@ const registrarPago = async ({
         client.release(errorRollback);
 
     }
+
 };
 
 
-
-
-module.exports = { registrarPago };
+module.exports = { registrarPago, resolverDescarteOperacion };

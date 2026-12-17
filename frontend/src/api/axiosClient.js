@@ -1,10 +1,10 @@
-
 import axios from 'axios'
 import { jwtDecode } from 'jwt-decode'
 
 import {
     getToken,
     getSession,
+    getSessionId,
     clearSession,
     isTokenValid
 } from '../utils/authStorage'
@@ -23,18 +23,18 @@ export const axiosClient = axios.create({
 })
 
 
-// Validar identidad de una operación protegida
+// Validar identidad de una operación protegida.
 export const validarIdentidadSolicitud = (
     usuarioEsperadoId
 ) => {
 
     const session = getSession()
-
     const token = session?.token
 
     if (
         !Number.isInteger(usuarioEsperadoId) ||
         usuarioEsperadoId <= 0 ||
+        usuarioEsperadoId > 2147483647 ||
         !isTokenValid(token) ||
         session?.usuario?.id !== usuarioEsperadoId
     ) {
@@ -60,12 +60,71 @@ export const validarIdentidadSolicitud = (
 }
 
 
-// Interceptor de peticiones
+// Capturar la identidad completa de la sesión.
+export const capturarSesionSolicitud = usuarioId => {
+
+    const token =
+        validarIdentidadSolicitud(usuarioId)
+
+    const sessionId = getSessionId()
+
+    if (
+        typeof sessionId !== 'string' ||
+        sessionId.length === 0
+    ) {
+
+        throw new Error(
+            'Debes cerrar sesión e iniciar nuevamente.'
+        )
+
+    }
+
+    return Object.freeze({
+        usuarioId,
+        token,
+        sessionId
+    })
+
+}
+
+
+// Comprobar que la sesión original continúa activa.
+export const validarSesionSolicitud = sesion => {
+
+    if (!sesion) {
+
+        throw new Error(
+            'No existe una sesión de referencia.'
+        )
+
+    }
+
+    const actual =
+        capturarSesionSolicitud(sesion.usuarioId)
+
+    if (
+        actual.token !== sesion.token ||
+        actual.sessionId !== sesion.sessionId
+    ) {
+
+        throw new Error(
+            'La sesión cambió durante la operación.'
+        )
+
+    }
+
+    return actual
+
+}
+
+
+// Interceptor de peticiones.
 axiosClient.interceptors.request.use(
 
     config => {
 
-        const isLogin = config.url === '/auth/login'
+        const isLogin =
+            config.url === '/auth/login'
 
         if (isLogin) return config
 
@@ -78,14 +137,49 @@ axiosClient.interceptors.request.use(
 
                 : getToken()
 
+        const sessionId = getSessionId()
+
+
+        // Validar el token original.
+        if (
+            config.tokenEsperado !== undefined &&
+            (
+                !isTokenValid(token) ||
+                token !== config.tokenEsperado
+            )
+        ) {
+
+            throw new Error(
+                'La sesión cambió antes de enviar la solicitud.'
+            )
+
+        }
+
+
+        // Validar el identificador de sesión original.
+        if (
+            config.sessionIdEsperado !== undefined &&
+            (
+                !sessionId ||
+                sessionId !== config.sessionIdEsperado
+            )
+        ) {
+
+            throw new Error(
+                'La sesión original ya no está activa.'
+            )
+
+        }
+
 
         if (isTokenValid(token)) {
 
             config.headers.Authorization =
                 `Bearer ${token}`
 
-            // Identificar la sesión que realizó la solicitud
             config.tokenSolicitud = token
+
+            config.sessionIdSolicitud = sessionId
 
         }
 
@@ -98,7 +192,7 @@ axiosClient.interceptors.request.use(
 )
 
 
-// Interceptor de respuestas
+// Interceptor de respuestas.
 axiosClient.interceptors.response.use(
 
     response => response,
@@ -111,7 +205,12 @@ axiosClient.interceptors.response.use(
         const tokenSolicitud =
             error.config?.tokenSolicitud
 
+        const sessionIdSolicitud =
+            error.config?.sessionIdSolicitud
+
         const tokenActual = getToken()
+
+        const sessionIdActual = getSessionId()
 
 
         // Una respuesta antigua no debe cerrar
@@ -120,7 +219,9 @@ axiosClient.interceptors.response.use(
             error.response?.status === 401 &&
             !isLogin &&
             tokenSolicitud &&
-            tokenSolicitud === tokenActual
+            sessionIdSolicitud &&
+            tokenSolicitud === tokenActual &&
+            sessionIdSolicitud === sessionIdActual
         ) {
 
             clearSession()

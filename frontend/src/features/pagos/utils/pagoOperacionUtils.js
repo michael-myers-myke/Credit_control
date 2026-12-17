@@ -39,7 +39,10 @@ export const aCentavos = valor => {
 
 export const aTexto = centavos => {
 
-    if (typeof centavos !== 'bigint' || centavos < 0n) {
+    if (
+        typeof centavos !== 'bigint' ||
+        centavos < 0n
+    ) {
         throw new Error('Importe inválido.')
     }
 
@@ -50,6 +53,7 @@ export const aTexto = centavos => {
 }
 
 
+// Validación compatible con operaciones históricas.
 export const sonDatosPagoValidos = datos => {
 
     const monto = aCentavos(datos?.monto)
@@ -64,6 +68,29 @@ export const sonDatosPagoValidos = datos => {
 }
 
 
+// Validación de nuevas operaciones.
+export const sonDatosOperacionValidos = datos => {
+
+    if (!sonDatosPagoValidos(datos)) {
+        return false
+    }
+
+    const saldo = aCentavos(
+        datos.saldo_esperado
+    )
+
+    const monto = aCentavos(datos.monto)
+
+    return (
+        saldo !== null &&
+        saldo > 0n &&
+        saldo >= monto
+    )
+
+}
+
+
+// Comparación con un pago financiero registrado.
 export const coincidenDatosPago = (datos, pago) => {
 
     if (!sonDatosPagoValidos(datos) || !pago) {
@@ -82,6 +109,38 @@ export const coincidenDatosPago = (datos, pago) => {
 }
 
 
+// Comparación completa entre operaciones.
+export const coincidenDatosOperacion = (
+    original,
+    actual
+) => {
+
+    if (!coincidenDatosPago(original, actual)) {
+        return false
+    }
+
+    if (
+        original.saldo_esperado == null &&
+        actual.saldo_esperado == null
+    ) {
+        return true
+    }
+
+    if (
+        !sonDatosOperacionValidos(original) ||
+        !sonDatosOperacionValidos(actual)
+    ) {
+        return false
+    }
+
+    return (
+        aCentavos(original.saldo_esperado) ===
+        aCentavos(actual.saldo_esperado)
+    )
+
+}
+
+
 export const validarPagoConfirmado = ({
     pago,
     datos,
@@ -94,11 +153,41 @@ export const validarPagoConfirmado = ({
         pago.cobrador_id !== usuarioId ||
         !coincidenDatosPago(datos, pago)
     ) {
+
         throw new Error(
             'La respuesta no coincide con la operación original.'
         )
+
     }
 
     return pago
+
+}
+
+
+// Validar una operación recuperada desde el servidor.
+export const validarOperacionRemota = ({
+    operacion,
+    original
+}) => {
+
+    if (
+        !operacion ||
+        operacion.usuario_id !== original.usuarioId ||
+        operacion.idempotency_key !==
+            original.idempotencyKey ||
+        !coincidenDatosOperacion(
+            original.datos,
+            operacion
+        )
+    ) {
+
+        throw new Error(
+            'La operación recuperada no coincide con los datos originales.'
+        )
+
+    }
+
+    return operacion
 
 }

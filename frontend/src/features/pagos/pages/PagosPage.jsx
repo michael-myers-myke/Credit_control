@@ -1,4 +1,25 @@
-import { useState, useEffect } from 'react'
+import {
+    useState,
+    useEffect,
+    useRef
+} from 'react'
+
+
+import { toast } from 'sonner'
+
+import {
+    OperacionesRevisionPanel
+} from '../components/OperacionesRevisionPanel'
+
+import {
+    capturarSesionSolicitud,
+    validarSesionSolicitud
+} from '../../../api/axiosClient'
+
+import {
+    obtenerCuotasPendientes
+} from '../api/pagosApi'
+
 import { RefreshCw } from 'lucide-react'
 
 import { useAuth } from '../../../hooks/useAuth'
@@ -15,7 +36,8 @@ import {
 
 import {
     PAGOS_REGISTRO_QA_MODE,
-    esIdValido
+    esIdValido,
+    aCentavos
 } from '../utils/pagoOperacionUtils'
 
 
@@ -62,13 +84,19 @@ const EMPTY_REGISTROS = []
 
 export const PagosPage = () => {
 
-    const { usuario } = useAuth()
+    const {
+        usuario,
+        sessionId
+    } = useAuth()
 
     return (
 
         <PagosPageContent
-            key={`${usuario?.id}:${usuario?.rol}`}
+
+            key={`${usuario?.id}:${usuario?.rol}:${sessionId}`}
+
             usuario={usuario}
+
         />
 
     )
@@ -92,6 +120,11 @@ const PagosPageContent = ({ usuario }) => {
 
     const [operacionRecuperada, setOperacionRecuperada] =
         useState(null)
+
+    const consultandoCuotaRef = useRef(false)
+
+    const [consultandoCuota, setConsultandoCuota] =
+        useState(false)
 
     const [estadoOperacion, setEstadoOperacion] =
         useState(() => {
@@ -251,23 +284,153 @@ const PagosPageContent = ({ usuario }) => {
     }
 
 
-    const handleRegistrarPago = cuota => {
+    const handleRegistrarPago = async cuota => {
 
         if (
             !canManage ||
             !PAGOS_REGISTRO_QA_MODE ||
-            cuota?.ruta_activa !== true ||
             !esIdValido(cuota?.cuota_id) ||
+            cuota?.ruta_activa !== true ||
             cuotaSeleccionada ||
-            operacionRecuperada
+            operacionRecuperada ||
+            consultandoCuotaRef.current
         ) return
 
-        const estado =
-            actualizarOperacionPendiente()
 
-        if (estado.pendiente || estado.error) return
+        consultandoCuotaRef.current = true
 
-        setCuotaSeleccionada(cuota)
+        setConsultandoCuota(true)
+
+
+        try {
+
+            const sesionOriginal =
+                capturarSesionSolicitud(usuario.id)
+
+
+            const estadoActual =
+                actualizarOperacionPendiente()
+
+            if (estadoActual.error) {
+
+                throw new Error(
+                    estadoActual.error
+                )
+
+            }
+
+            if (estadoActual.pendiente) {
+
+                throw new Error(
+                    'Debes resolver la operación pendiente antes de continuar.'
+                )
+
+            }
+
+
+            // Consulta nueva, sin utilizar el saldo
+            // almacenado previamente en la tabla.
+            const cuotasActualizadas =
+                await obtenerCuotasPendientes()
+
+
+            validarSesionSolicitud(sesionOriginal)
+
+
+            if (!Array.isArray(cuotasActualizadas)) {
+
+                throw new Error(
+                    'La respuesta de cuotas no es válida.'
+                )
+
+            }
+
+
+            const cuotaActualizada =
+                cuotasActualizadas.find(
+                    item =>
+                        item.cuota_id === cuota.cuota_id
+                )
+
+
+            if (
+                !cuotaActualizada ||
+                cuotaActualizada.ruta_activa !== true
+            ) {
+
+                throw new Error(
+                    'La cuota ya no está disponible para recibir pagos.'
+                )
+
+            }
+
+
+            const saldoActual =
+                aCentavos(
+                    cuotaActualizada.saldo_pendiente
+                )
+
+
+            if (
+                saldoActual === null ||
+                saldoActual <= 0n
+            ) {
+
+                throw new Error(
+                    'La cuota no tiene un saldo pendiente válido.'
+                )
+
+            }
+
+
+            // Comprobar nuevamente el almacenamiento
+            // después de la consulta asíncrona.
+            const estadoPosterior =
+                actualizarOperacionPendiente()
+
+            if (estadoPosterior.error) {
+
+                throw new Error(
+                    estadoPosterior.error
+                )
+
+            }
+
+            if (estadoPosterior.pendiente) {
+
+                throw new Error(
+                    'Existe una operación pendiente que debes resolver.'
+                )
+
+            }
+
+
+            validarSesionSolicitud(sesionOriginal)
+
+
+            setCuotaSeleccionada(
+                cuotaActualizada
+            )
+
+        } catch (error) {
+
+            toast.error(
+
+                error.response?.data?.message ??
+
+                error.message ??
+
+                'No fue posible actualizar la cuota.'
+
+            )
+
+        } finally {
+
+            consultandoCuotaRef.current = false
+
+            setConsultandoCuota(false)
+
+        }
 
     }
 
@@ -275,8 +438,9 @@ const PagosPageContent = ({ usuario }) => {
     const handleRecuperarPago = () => {
 
         if (
+            consultandoCuotaRef.current ||
             !canManage ||
-            !PAGOS_REGISTRO_QA_MODE ||
+            !import.meta.env.DEV ||
             cuotaSeleccionada ||
             operacionRecuperada
         ) return
@@ -284,7 +448,10 @@ const PagosPageContent = ({ usuario }) => {
         const estado =
             actualizarOperacionPendiente()
 
-        if (!estado.pendiente || estado.error) return
+        if (
+            !estado.pendiente ||
+            estado.error
+        ) return
 
         setOperacionRecuperada(
             estado.pendiente
@@ -471,7 +638,7 @@ const PagosPageContent = ({ usuario }) => {
                             variant="secondary"
                             onClick={handleRecuperarPago}
                             disabled={
-                                !PAGOS_REGISTRO_QA_MODE ||
+                                consultandoCuota ||
                                 Boolean(estadoOperacion.error) ||
                                 Boolean(cuotaSeleccionada) ||
                                 Boolean(operacionRecuperada)
@@ -506,6 +673,14 @@ const PagosPageContent = ({ usuario }) => {
 
             )}
 
+
+            {usuario?.rol === 'admin' && (
+
+                <OperacionesRevisionPanel
+                    usuario={usuario}
+                />
+
+            )}
 
             <section className="
                 rounded-card
@@ -551,6 +726,7 @@ const PagosPageContent = ({ usuario }) => {
                         hasFilters={filters.hasFilters}
                         onRegistrarPago={handleRegistrarPago}
                         registroDeshabilitado={
+                            consultandoCuota ||
                             !PAGOS_REGISTRO_QA_MODE ||
                             Boolean(estadoOperacion.pendiente) ||
                             Boolean(estadoOperacion.error) ||

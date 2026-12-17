@@ -3,10 +3,13 @@ import {
     UUID_V4_REGEX,
     esIdValido,
     sonDatosPagoValidos,
-    coincidenDatosPago
+    sonDatosOperacionValidos,
+    coincidenDatosOperacion
 } from './pagoOperacionUtils'
 
 
+// Conservar la clave anterior para no perder
+// operaciones pendientes de la versión 1.
 const PREFIX =
     'credit-control:qa:pago-pendiente:v1'
 
@@ -36,25 +39,45 @@ export const obtenerStorageKey = usuarioId => {
 }
 
 
-const validarOperacion = (operacion, usuarioId) => (
+const validarOperacion = (operacion, usuarioId) => {
 
-    operacion?.version === 1 &&
+    const estructuraValida = (
+        operacion &&
+        operacion.usuarioId === usuarioId &&
+        typeof operacion.idempotencyKey === 'string' &&
+        UUID_V4_REGEX.test(operacion.idempotencyKey) &&
+        typeof operacion.creadaEn === 'string' &&
+        Number.isFinite(
+            Date.parse(operacion.creadaEn)
+        )
+    )
 
-    operacion.usuarioId === usuarioId &&
+    if (!estructuraValida) return false
 
-    typeof operacion.idempotencyKey === 'string' &&
+    const datos = operacion.datos
 
-    UUID_V4_REGEX.test(operacion.idempotencyKey) &&
+    if (operacion.version === 1) {
 
-    typeof operacion.creadaEn === 'string' &&
+        return (
+            sonDatosPagoValidos(datos) &&
+            Object.keys(datos).length === 3 &&
+            !Object.hasOwn(datos, 'saldo_esperado')
+        )
 
-    Number.isFinite(Date.parse(operacion.creadaEn)) &&
+    }
 
-    sonDatosPagoValidos(operacion.datos) &&
+    if (operacion.version === 2) {
 
-    Object.keys(operacion.datos).length === 3
+        return (
+            sonDatosOperacionValidos(datos) &&
+            Object.keys(datos).length === 4
+        )
 
-)
+    }
+
+    return false
+
+}
 
 
 const notificarCambio = usuarioId => {
@@ -143,9 +166,13 @@ export const guardarOperacionPendiente = ({
 
     const operacion = {
 
-        version: 1,
+        version: 2,
+
         usuarioId,
-        idempotencyKey,
+
+        idempotencyKey:
+            idempotencyKey.toLowerCase(),
+
         creadaEn: new Date().toISOString(),
 
         datos: {
@@ -185,8 +212,14 @@ export const validarOperacionActual = operacion => {
 
     if (
         !actual ||
-        actual.idempotencyKey !== operacion.idempotencyKey ||
-        !coincidenDatosPago(actual.datos, operacion.datos)
+        actual.version !== operacion.version ||
+        actual.idempotencyKey !==
+            operacion.idempotencyKey ||
+        actual.creadaEn !== operacion.creadaEn ||
+        !coincidenDatosOperacion(
+            actual.datos,
+            operacion.datos
+        )
     ) {
 
         throw new Error(
@@ -218,10 +251,10 @@ export const ejecutarConBloqueoOperacion = async (
     callback
 ) => {
 
-    if (!PAGOS_REGISTRO_QA_MODE) {
+    if (!import.meta.env.DEV) {
 
         throw new Error(
-            'El registro de pagos QA está deshabilitado.'
+            'La recuperación de operaciones no está habilitada.'
         )
 
     }

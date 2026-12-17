@@ -4,7 +4,8 @@ import {
     obtenerPagos,
     obtenerCuotasPendientes,
     obtenerResumenPagos,
-    obtenerPagosPorCredito
+    obtenerPagosPorCredito,
+    obtenerOperacionesRevision
 } from '../api/pagosApi'
 
 
@@ -18,7 +19,13 @@ export const PAGOS_QUERY_KEYS = {
 
     resumen: ['pagos', 'resumen'],
 
-    credito: id => ['pagos', 'credito', id]
+    credito: id => ['pagos', 'credito', id],
+
+    revision: administradorId => [
+        'pagos',
+        'operaciones-revision',
+        administradorId
+    ],
 
 }
 
@@ -95,6 +102,38 @@ export const usePagosPorCredito = (
             Number.isInteger(creditoId) &&
             creditoId > 0 &&
             creditoId <= 2147483647
+
+    })
+
+}
+
+
+export const useOperacionesRevision = ({
+    administradorId,
+    enabled = false
+}) => {
+
+    return useQuery({
+
+        queryKey:
+            PAGOS_QUERY_KEYS.revision(administradorId),
+
+        queryFn: ({ signal }) =>
+            obtenerOperacionesRevision({
+
+                administradorId,
+                signal
+
+            }),
+
+        enabled:
+            enabled &&
+            Number.isInteger(administradorId) &&
+            administradorId > 0,
+
+        staleTime: 0,
+
+        retry: false
 
     })
 

@@ -8,8 +8,14 @@ const {
 } = require('../models/pagosModel');
 
 const {
-    registrarPago
+    registrarPago,
+    resolverDescarteOperacion
 } = require('../services/pagosService');
+
+const {
+    obtenerOperacionPago,
+    listarOperacionesRevision
+} = require('../models/pagosOperacionesModel');
 
 const {
     ErrorNegocio
@@ -82,7 +88,15 @@ const manejarError = (error, res, contexto) => {
     if (error instanceof ErrorNegocio) {
 
         return res.status(error.status).json({
-            message: error.message
+            message: error.message,
+
+            ...(error.codigo && {
+                codigo: error.codigo
+            }),
+
+            ...(error.detalles && {
+                detalles: error.detalles
+            })
         });
 
     }
@@ -130,9 +144,10 @@ const manejarError = (error, res, contexto) => {
 
 
 // Registrar pago
-const registrarPagoController = async (req, res) => {
-
-    res.set('Cache-Control', 'no-store');
+const registrarPagoController = async (
+    req,
+    res
+) => {
 
     try {
 
@@ -144,7 +159,8 @@ const registrarPagoController = async (req, res) => {
         const {
             cuota_id,
             monto,
-            metodo_pago
+            metodo_pago,
+            saldo_esperado
         } = req.body ?? {};
 
         if (
@@ -164,6 +180,7 @@ const registrarPagoController = async (req, res) => {
             cuotaId: normalizarId(cuota_id),
             monto,
             metodoPago: metodo_pago,
+            saldoEsperado: saldo_esperado,
             cobradorId: req.user.id,
             idempotencyKey
         });
@@ -324,8 +341,6 @@ const verificarOperacionPagoController = async (
     res
 ) => {
 
-    res.set('Cache-Control', 'no-store');
-
     try {
 
         const idempotencyKey =
@@ -338,17 +353,66 @@ const verificarOperacionPagoController = async (
             idempotencyKey
         });
 
-        if (!pago) {
+        if (pago) {
 
             return res.status(200).json({
-                estado: 'no_verificable'
+                estado: 'registrada',
+                pago
+            });
+
+        }
+
+        const operacion =
+            await obtenerOperacionPago(
+                req.user.id,
+                idempotencyKey
+            );
+
+        if (
+            operacion &&
+            [
+                'pendiente',
+                'rechazada',
+                'descartada',
+                'desactualizada'
+            ].includes(operacion.estado)
+        ) {
+
+            return res.status(200).json({
+
+                estado: operacion.estado,
+
+                operacion: {
+
+                    usuario_id:
+                        operacion.usuario_id,
+
+                    idempotency_key:
+                        operacion.idempotency_key,
+
+                    cuota_id:
+                        operacion.cuota_id,
+
+                    monto:
+                        operacion.monto,
+
+                    metodo_pago:
+                        operacion.metodo_pago,
+
+                    saldo_esperado:
+                        operacion.saldo_esperado,
+
+                    codigo_rechazo:
+                        operacion.codigo_rechazo
+
+                }
+
             });
 
         }
 
         return res.status(200).json({
-            estado: 'registrada',
-            pago
+            estado: 'no_verificable'
         });
 
     } catch (error) {
@@ -364,11 +428,96 @@ const verificarOperacionPagoController = async (
 };
 
 
+
+const listarOperacionesRevisionController = async (
+    req,
+    res
+) => {
+
+    try {
+
+        const operaciones =
+            await listarOperacionesRevision();
+
+        return res.status(200).json(
+            operaciones
+        );
+
+    } catch (error) {
+
+        return manejarError(
+            error,
+            res,
+            'Error al listar operaciones:'
+        );
+
+    }
+
+};
+
+
+const descartarOperacionPagoController = async (
+    req,
+    res
+) => {
+
+    try {
+
+        const usuarioId = normalizarId(
+            req.params.usuarioId
+        );
+
+        const idempotencyKey =
+            validarClaveIdempotencia(
+                req.params.idempotencyKey
+            );
+
+        const {
+            cuota_id,
+            monto,
+            metodo_pago,
+            saldo_esperado,
+            motivo
+        } = req.body ?? {};
+
+        const operacion =
+            await resolverDescarteOperacion({
+                administradorId: req.user.id,
+                usuarioId,
+                idempotencyKey,
+                cuotaId: normalizarId(cuota_id),
+                monto,
+                metodoPago: metodo_pago,
+                saldoEsperado: saldo_esperado,
+                motivo
+            });
+
+        return res.status(200).json({
+            estado: 'descartada',
+            operacion
+        });
+
+    } catch (error) {
+
+        return manejarError(
+            error,
+            res,
+            'Error al descartar operación:'
+        );
+
+    }
+
+};
+
+
+
 module.exports = {
     registrarPagoController,
     listarPagosController,
     listarPagosPorCreditoController,
     listarCuotasPendientesController,
     obtenerResumenPagosController,
-    verificarOperacionPagoController
+    verificarOperacionPagoController,
+    listarOperacionesRevisionController,
+    descartarOperacionPagoController
 };

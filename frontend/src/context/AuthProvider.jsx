@@ -38,10 +38,10 @@ export const AuthProvider = ({ children }) => {
       usuario: data.usuario
     }
 
-    
+
     saveSession(newSession)
     queryClient.clear()
-    setSession(newSession)
+    setSession(getSession())
 
     return data.usuario
   }
@@ -87,7 +87,7 @@ export const AuthProvider = ({ children }) => {
 
     const expireSession = () => {
       clearSession()
-      queryClient.clear() 
+      queryClient.clear()
       setSession(null)
     }
 
@@ -98,7 +98,7 @@ export const AuthProvider = ({ children }) => {
 
     return () => clearTimeout(timeout)
 
-  }, [session?.token])
+  }, [session?.token, session?.sessionId])
 
   // Proporcionar el contexto de autenticación
   return (
@@ -106,6 +106,7 @@ export const AuthProvider = ({ children }) => {
       value={{
         usuario: session?.usuario ?? null,
         token: session?.token ?? null,
+        sessionId: session?.sessionId ?? null,
         isAuthenticated: isTokenValid(session?.token),
         login,
         logout

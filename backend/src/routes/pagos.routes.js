@@ -6,7 +6,9 @@ const {
     listarPagosPorCreditoController,
     listarCuotasPendientesController,
     obtenerResumenPagosController,
-    verificarOperacionPagoController
+    verificarOperacionPagoController,
+    listarOperacionesRevisionController,
+    descartarOperacionPagoController
 } = require('../controllers/pagosController');
 
 const {
@@ -14,8 +16,22 @@ const {
     permitirRoles
 } = require('../middlewares/auth');
 
+const {
+    permitirRegistroPagosQA
+} = require('../middlewares/pagosQA');
+
 
 const router = express.Router();
+
+
+// Evitar almacenamiento de respuestas financieras.
+router.use((req, res, next) => {
+
+    res.set('Cache-Control', 'no-store');
+
+    next();
+
+});
 
 
 router.use(verificarToken);
@@ -37,11 +53,28 @@ router.get(
 );
 
 
-// Verificar operación
+// Operaciones en revisión
+router.get(
+    '/operaciones/revision',
+    permitirRoles('admin'),
+    listarOperacionesRevisionController
+);
+
+
+// Verificar operación propia
 router.get(
     '/operaciones/:idempotencyKey',
     permitirRoles('admin', 'cobrador'),
     verificarOperacionPagoController
+);
+
+
+// Resolución administrativa
+router.patch(
+    '/operaciones/:usuarioId/:idempotencyKey/descartar',
+    permitirRoles('admin'),
+    permitirRegistroPagosQA,
+    descartarOperacionPagoController
 );
 
 
@@ -65,6 +98,7 @@ router.get(
 router.post(
     '/',
     permitirRoles('admin', 'cobrador'),
+    permitirRegistroPagosQA,
     registrarPagoController
 );
 

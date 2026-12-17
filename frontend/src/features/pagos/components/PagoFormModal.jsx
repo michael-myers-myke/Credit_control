@@ -12,7 +12,8 @@ import {
 } from '../../../components/ui'
 
 import {
-    validarIdentidadSolicitud
+    capturarSesionSolicitud,
+    validarSesionSolicitud
 } from '../../../api/axiosClient'
 
 import {
@@ -84,6 +85,12 @@ export const PagoFormModal = ({
     const [mensaje, setMensaje] =
         useState(null)
 
+    const [estadoRemoto, setEstadoRemoto] =
+        useState(null)
+
+    const [operacionDescartada, setOperacionDescartada] =
+        useState(false)
+
     const saldo = cuota?.saldo_pendiente ?? '0.00'
 
     const {
@@ -135,22 +142,82 @@ export const PagoFormModal = ({
     }
 
 
-    const confirmarResultado = async (
-        pago,
+
+    const actualizarConsultas = () => {
+
+        void queryClient.invalidateQueries({
+            queryKey: PAGOS_QUERY_KEYS.all
+        }).catch(console.error)
+
+        void queryClient.invalidateQueries({
+            queryKey: ['creditos']
+        }).catch(console.error)
+
+        void queryClient.invalidateQueries({
+            queryKey: ['clientes']
+        }).catch(console.error)
+
+        void queryClient.invalidateQueries({
+            queryKey: ['caja']
+        }).catch(console.error)
+
+    }
+
+
+    const confirmarResolucion = (
         operacionActual,
-        tokenOriginal
+        sesionOriginal,
+        estado
     ) => {
 
         if (
-            validarIdentidadSolicitud(usuarioId) !==
-            tokenOriginal
+            !['descartada', 'desactualizada'].includes(
+                estado
+            )
         ) {
 
             throw new Error(
-                'La sesión cambió durante la operación.'
+                'El estado de resolución no es válido.'
             )
 
         }
+
+        validarSesionSolicitud(sesionOriginal)
+
+        validarOperacionActual(operacionActual)
+
+        eliminarOperacionPendiente(
+            operacionActual
+        )
+
+        resueltaRef.current = true
+
+        setOperacionDescartada(true)
+
+        setEstadoRemoto(estado)
+
+        actualizarConsultas()
+
+        toast.success(
+
+            estado === 'desactualizada'
+
+                ? 'Operación anterior resuelta. Consulta el saldo actualizado.'
+
+                : 'Operación descartada correctamente.'
+
+        )
+
+    }
+
+
+    const confirmarResultado = (
+        pago,
+        operacionActual,
+        sesionOriginal
+    ) => {
+
+        validarSesionSolicitud(sesionOriginal)
 
         validarOperacionActual(operacionActual)
 
@@ -172,23 +239,11 @@ export const PagoFormModal = ({
 
         }
 
-        toast.success('Pago confirmado correctamente.')
+        toast.success(
+            'Pago confirmado correctamente.'
+        )
 
-        await Promise.allSettled([
-
-            queryClient.invalidateQueries({
-                queryKey: PAGOS_QUERY_KEYS.all
-            }),
-
-            queryClient.invalidateQueries({
-                queryKey: ['creditos']
-            }),
-
-            queryClient.invalidateQueries({
-                queryKey: ['clientes']
-            })
-
-        ])
+        actualizarConsultas()
 
     }
 
@@ -201,6 +256,11 @@ export const PagoFormModal = ({
         if (
             procesandoRef.current ||
             resueltaRef.current ||
+            !import.meta.env.DEV
+        ) return
+
+        if (
+            tipo === 'registrar' &&
             !PAGOS_REGISTRO_QA_MODE
         ) return
 
@@ -211,8 +271,8 @@ export const PagoFormModal = ({
 
         try {
 
-            const tokenOriginal =
-                validarIdentidadSolicitud(usuarioId)
+            const sesionOriginal =
+                capturarSesionSolicitud(usuarioId)
 
             await ejecutarConBloqueoOperacion(
 
@@ -220,16 +280,7 @@ export const PagoFormModal = ({
 
                 async () => {
 
-                    if (
-                        validarIdentidadSolicitud(usuarioId) !==
-                        tokenOriginal
-                    ) {
-
-                        throw new Error(
-                            'La sesión cambió.'
-                        )
-
-                    }
+                    validarSesionSolicitud(sesionOriginal)
 
                     let actual = operacionRef.current
 
@@ -278,40 +329,118 @@ export const PagoFormModal = ({
 
                         const resultado =
                             await verificacionMutation
-                                .mutateAsync(actual)
+                                .mutateAsync({
 
-                        if (
-                            resultado.estado ===
-                            'no_verificable'
-                        ) {
+                                    ...actual,
 
-                            setMensaje(
-                                'No fue posible confirmar el pago. La operación original se conservará.'
-                            )
+                                    sesionEsperada: sesionOriginal
 
-                            return
+                                })
+
+                        validarSesionSolicitud(sesionOriginal)
+
+                        validarOperacionActual(actual)
+
+                        setEstadoRemoto(
+                            resultado.estado
+                        )
+
+                        switch (resultado.estado) {
+
+                            case 'registrada':
+
+                                confirmarResultado(
+                                    resultado.pago,
+                                    actual,
+                                    sesionOriginal
+                                )
+
+                                return
+
+                            case 'descartada':
+                            case 'desactualizada':
+
+                                confirmarResolucion(
+                                    actual,
+                                    sesionOriginal,
+                                    resultado.estado
+                                )
+
+                                return
+
+                            case 'rechazada':
+
+                                setMensaje(
+                                    'La operación fue rechazada y requiere resolución administrativa.'
+                                )
+
+                                return
+
+                            case 'pendiente':
+
+                                setMensaje(
+                                    'La operación existe en el servidor y todavía está pendiente.'
+                                )
+
+                                return
+
+                            case 'no_verificable':
+
+                                setMensaje(
+                                    actual.version === 1
+                                        ? 'La operación antigua no pudo confirmarse. Se conservarán sus datos originales.'
+                                        : 'No fue posible confirmar el pago. Puedes verificar nuevamente o reintentar con el mismo UUID.'
+                                )
+
+                                return
+
+                            default:
+
+                                throw new Error(
+                                    'Estado de recuperación desconocido.'
+                                )
 
                         }
 
-                        await confirmarResultado(
-                            resultado.pago,
-                            actual,
-                            tokenOriginal
-                        )
+                    }
 
-                    } else {
+                    if (actual.version !== 2) {
 
-                        const resultado =
-                            await registroMutation
-                                .mutateAsync(actual)
-
-                        await confirmarResultado(
-                            resultado.pago,
-                            actual,
-                            tokenOriginal
+                        throw new Error(
+                            'Esta operación antigua solo puede verificarse.'
                         )
 
                     }
+
+                    if (
+                        [
+                            'rechazada',
+                            'descartada',
+                            'desactualizada'
+                        ].includes(estadoRemoto)
+                    ) {
+
+                        throw new Error(
+                            'Esta operación no puede volver a ejecutarse.'
+                        )
+
+                    }
+
+                    const resultado =
+                        await registroMutation
+                            .mutateAsync({
+
+                                ...actual,
+
+                                sesionEsperada: sesionOriginal
+
+                            })
+
+                    confirmarResultado(
+                        resultado.pago,
+                        actual,
+                        sesionOriginal
+                    )
 
                 }
 
@@ -319,9 +448,49 @@ export const PagoFormModal = ({
 
         } catch (error) {
 
-            setMensaje(
-                obtenerErrorPago(error)
-            )
+            const codigo =
+                error.response?.data?.codigo
+
+            switch (codigo) {
+
+                case 'SALDO_DESACTUALIZADO':
+                case 'OPERACION_DESACTUALIZADA':
+
+                    setEstadoRemoto('desactualizada')
+
+                    setMensaje(
+                        'El saldo cambió. Verifica la operación antes de registrar un nuevo pago.'
+                    )
+
+                    break
+
+                case 'OPERACION_RECHAZADA':
+
+                    setEstadoRemoto('rechazada')
+
+                    setMensaje(
+                        'La operación requiere revisión administrativa.'
+                    )
+
+                    break
+
+                case 'OPERACION_DESCARTADA':
+
+                    setEstadoRemoto('descartada')
+
+                    setMensaje(
+                        'La operación fue descartada. Verifica su resolución.'
+                    )
+
+                    break
+
+                default:
+
+                    setMensaje(
+                        obtenerErrorPago(error)
+                    )
+
+            }
 
         } finally {
 
@@ -336,9 +505,18 @@ export const PagoFormModal = ({
 
     const onSubmit = valores => {
 
-        const centavos = aCentavos(valores.monto)
+        const centavos =
+            aCentavos(valores.monto)
 
-        if (centavos === null) return
+        const saldoEsperado =
+            aCentavos(saldo)
+
+        if (
+            centavos === null ||
+            saldoEsperado === null ||
+            centavos <= 0n ||
+            saldoEsperado < centavos
+        ) return
 
         return ejecutarOperacion('registrar', {
 
@@ -346,7 +524,11 @@ export const PagoFormModal = ({
 
             monto: aTexto(centavos),
 
-            metodo_pago: valores.metodo_pago
+            metodo_pago: valores.metodo_pago,
+
+            saldo_esperado: aTexto(
+                saldoEsperado
+            )
 
         })
 
@@ -361,9 +543,11 @@ export const PagoFormModal = ({
             title={
                 pagoConfirmado
                     ? 'Pago confirmado'
-                    : operacion
-                        ? 'Recuperar operación'
-                        : 'Registrar pago'
+                    : operacionDescartada
+                        ? 'Operación resuelta'
+                        : operacion
+                            ? 'Recuperar operación'
+                            : 'Registrar pago'
             }
             description="Consulta y confirma los datos del pago."
             isSubmitting={procesando}
@@ -392,15 +576,67 @@ export const PagoFormModal = ({
 
                     </div>
 
+                ) : operacionDescartada ? (
+
+                    <div className="
+        rounded-control border border-success/30
+        bg-success/5 p-4 space-y-2
+    ">
+
+                        <p className="font-semibold text-success">
+
+                            {estadoRemoto === 'desactualizada'
+
+                                ? 'Saldo desactualizado resuelto'
+
+                                : 'Operación descartada correctamente'
+
+                            }
+
+                        </p>
+
+                        <p className="text-sm">
+
+                            {estadoRemoto === 'desactualizada'
+
+                                ? 'El saldo original cambió. Cierra este formulario y consulta nuevamente la cuota.'
+
+                                : 'El servidor confirmó el descarte definitivo de esta operación.'
+
+                            }
+
+                        </p>
+
+                        <p className="text-xs text-muted">
+
+                            No se registró ningún pago mediante
+                            esta operación.
+
+                        </p>
+
+                    </div>
                 ) : operacion ? (
 
                     <div className="
-                        rounded-control border border-warning/30
-                        bg-warning/5 p-4 space-y-2
-                    ">
+        rounded-control border border-warning/30
+        bg-warning/5 p-4 space-y-2
+    ">
 
                         <p className="font-semibold text-warning">
-                            Operación pendiente
+
+                            {({
+
+                                rechazada:
+                                    'Operación rechazada',
+
+                                descartada:
+                                    'Descarte pendiente de verificar',
+
+                                desactualizada:
+                                    'Saldo desactualizado pendiente de verificar'
+
+                            })[estadoRemoto] ?? 'Operación pendiente'}
+
                         </p>
 
                         <p className="text-sm">
@@ -416,6 +652,33 @@ export const PagoFormModal = ({
                                 operacion.datos.metodo_pago
                             )}
                         </p>
+
+                        {operacion.version === 2 && (
+
+                            <p className="text-sm">
+
+                                Saldo original: {
+
+                                    formatMonto(
+                                        operacion.datos.saldo_esperado
+                                    )
+
+                                }
+
+                            </p>
+
+                        )}
+
+                        {operacion.version === 1 && (
+
+                            <p className="text-xs text-warning">
+
+                                Operación histórica. Solo permite
+                                verificar su resultado.
+
+                            </p>
+
+                        )}
 
                         <p className="text-xs text-muted">
                             Los datos originales no pueden modificarse.
@@ -611,9 +874,9 @@ export const PagoFormModal = ({
                 )}
 
                 <footer className="
-                    flex flex-wrap justify-end gap-2
-                    border-t border-border pt-4
-                ">
+    flex flex-wrap justify-end gap-2
+    border-t border-border pt-4
+">
 
                     <Button
                         variant="secondary"
@@ -621,61 +884,88 @@ export const PagoFormModal = ({
                         onClick={handleClose}
                     >
 
-                        {pagoConfirmado
+                        {pagoConfirmado || operacionDescartada
+
                             ? 'Cerrar'
+
                             : operacion
+
                                 ? 'Resolver más tarde'
-                                : 'Cancelar'}
+
+                                : 'Cancelar'
+
+                        }
 
                     </Button>
 
-                    {!pagoConfirmado && operacion && (
 
-                        <>
+                    {!pagoConfirmado &&
+                        !operacionDescartada &&
+                        operacion && (
+
+                            <>
+
+                                <Button
+                                    variant="secondary"
+                                    disabled={procesando}
+                                    onClick={() =>
+                                        ejecutarOperacion('verificar')
+                                    }
+                                >
+
+                                    Verificar operación
+
+                                </Button>
+
+
+                                {operacion.version === 2 &&
+                                    ![
+                                        'rechazada',
+                                        'descartada',
+                                        'desactualizada'
+                                    ].includes(estadoRemoto) && (
+
+                                        <Button
+                                            disabled={
+                                                procesando ||
+                                                !PAGOS_REGISTRO_QA_MODE
+                                            }
+                                            onClick={() =>
+                                                ejecutarOperacion('registrar')
+                                            }
+                                        >
+
+                                            Reintentar mismo pago
+
+                                        </Button>
+
+                                    )}
+
+                            </>
+
+                        )}
+
+
+                    {!pagoConfirmado &&
+                        !operacionDescartada &&
+                        !operacion && (
 
                             <Button
-                                variant="secondary"
+                                type="button"
                                 disabled={
                                     procesando ||
                                     !PAGOS_REGISTRO_QA_MODE
                                 }
-                                onClick={() =>
-                                    ejecutarOperacion('verificar')
+                                onClick={event =>
+                                    handleSubmit(onSubmit)(event)
                                 }
                             >
-                                Verificar operación
+
+                                Confirmar pago
+
                             </Button>
 
-                            <Button
-                                disabled={
-                                    procesando ||
-                                    !PAGOS_REGISTRO_QA_MODE
-                                }
-                                onClick={() =>
-                                    ejecutarOperacion('registrar')
-                                }
-                            >
-                                Reintentar mismo pago
-                            </Button>
-
-                        </>
-
-                    )}
-
-                    {!pagoConfirmado && !operacion && (
-
-                        <Button
-                            type="button"
-                            disabled={
-                                procesando ||
-                                !PAGOS_REGISTRO_QA_MODE
-                            }
-                            onClick={event => handleSubmit(onSubmit)(event)}
-                        >
-                            Confirmar pago
-                        </Button>
-
-                    )}
+                        )}
 
                 </footer>
 
