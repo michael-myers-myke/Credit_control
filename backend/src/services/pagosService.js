@@ -41,6 +41,36 @@ const {
 
 
 
+const validarUsuarioPago = async (usuarioId, client) => {
+
+    const usuario = await obtenerUsuarioParaActualizar(
+        usuarioId,
+        client
+    );
+
+    if (!usuario || !usuario.activo) {
+
+        throw new ErrorNegocio(
+            'Usuario no autorizado',
+            401
+        );
+
+    }
+
+    if (!['admin', 'cobrador'].includes(usuario.rol)) {
+
+        throw new ErrorNegocio(
+            'No tienes permisos para registrar pagos',
+            403
+        );
+
+    }
+
+    return usuario;
+
+};
+
+
 
 
 const validarDatosPago = ({
@@ -73,7 +103,7 @@ const validarDatosPago = ({
     }
 
     if (
-        !['efectivo', 'transferencia'].includes(metodoPago)
+        !['efectivo', 'transferencia', 'otro'].includes(metodoPago)
     ) {
         throw new ErrorNegocio(
             'Método de pago no permitido',

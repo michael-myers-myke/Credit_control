@@ -1,6 +1,7 @@
 import {
     DataTable,
-    Badge
+    Badge,
+    Button
 } from '../../../components/ui'
 
 import {
@@ -13,7 +14,9 @@ import {
 export const CuotasPendientesTable = ({
     cuotas = [],
     isLoading = false,
-    hasFilters = false
+    hasFilters = false,
+    onRegistrarPago,
+    registroDeshabilitado = false
 }) => {
 
     const columns = [
@@ -157,6 +160,27 @@ export const CuotasPendientesTable = ({
                 )
 
             }
+        },
+
+        {
+            key: 'acciones',
+            header: 'Acciones',
+
+            render: cuota => (
+
+                <Button
+                    variant="secondary"
+                    disabled={
+                        registroDeshabilitado ||
+                        cuota.ruta_activa !== true ||
+                        Number(cuota.saldo_pendiente) <= 0
+                    }
+                    onClick={() => onRegistrarPago(cuota)}
+                >
+                    Registrar pago
+                </Button>
+
+            )
         }
 
     ]

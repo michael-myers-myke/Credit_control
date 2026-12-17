@@ -1,7 +1,23 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { RefreshCw } from 'lucide-react'
 
 import { useAuth } from '../../../hooks/useAuth'
+
+
+import { PagoFormModal } from
+    '../components/PagoFormModal'
+
+import {
+    obtenerOperacionPendiente,
+    obtenerStorageKey,
+    PAGO_STORAGE_EVENT
+} from '../utils/pagoOperacionStorage'
+
+import {
+    PAGOS_REGISTRO_QA_MODE,
+    esIdValido
+} from '../utils/pagoOperacionUtils'
+
 
 import {
     Button
@@ -69,6 +85,223 @@ const PagosPageContent = ({ usuario }) => {
 
     const [activeTab, setActiveTab] =
         useState('pendientes')
+
+
+    const [cuotaSeleccionada, setCuotaSeleccionada] =
+        useState(null)
+
+    const [operacionRecuperada, setOperacionRecuperada] =
+        useState(null)
+
+    const [estadoOperacion, setEstadoOperacion] =
+        useState(() => {
+
+            try {
+
+                return {
+
+                    pendiente:
+                        esIdValido(usuario?.id)
+                            ? obtenerOperacionPendiente(usuario.id)
+                            : null,
+
+                    error: null
+
+                }
+
+            } catch (error) {
+
+                return {
+                    pendiente: null,
+                    error: error.message
+                }
+
+            }
+
+        })
+
+
+    useEffect(() => {
+
+        if (
+            !import.meta.env.DEV ||
+            !esIdValido(usuario?.id)
+        ) return
+
+        const sincronizar = () => {
+
+            try {
+
+                setEstadoOperacion({
+
+                    pendiente:
+                        obtenerOperacionPendiente(usuario.id),
+
+                    error: null
+
+                })
+
+            } catch (error) {
+
+                setEstadoOperacion({
+
+                    pendiente: null,
+
+                    error: error.message
+
+                })
+
+            }
+
+        }
+
+        const handleStorage = event => {
+
+            if (
+                event.key === null ||
+                event.key === obtenerStorageKey(usuario.id)
+            ) {
+
+                sincronizar()
+
+            }
+
+        }
+
+        const handleOperacion = event => {
+
+            if (
+                event.detail?.storageKey ===
+                obtenerStorageKey(usuario.id)
+            ) {
+
+                sincronizar()
+
+            }
+
+        }
+
+        window.addEventListener(
+            'storage',
+            handleStorage
+        )
+
+        window.addEventListener(
+            PAGO_STORAGE_EVENT,
+            handleOperacion
+        )
+
+        window.addEventListener(
+            'focus',
+            sincronizar
+        )
+
+        return () => {
+
+            window.removeEventListener(
+                'storage',
+                handleStorage
+            )
+
+            window.removeEventListener(
+                PAGO_STORAGE_EVENT,
+                handleOperacion
+            )
+
+            window.removeEventListener(
+                'focus',
+                sincronizar
+            )
+
+        }
+
+    }, [usuario?.id])
+
+
+    const actualizarOperacionPendiente = () => {
+
+        try {
+
+            const pendiente =
+                obtenerOperacionPendiente(usuario.id)
+
+            setEstadoOperacion({
+                pendiente,
+                error: null
+            })
+
+            return {
+                pendiente,
+                error: null
+            }
+
+        } catch (error) {
+
+            const resultado = {
+                pendiente: null,
+                error: error.message
+            }
+
+            setEstadoOperacion(resultado)
+
+            return resultado
+
+        }
+
+    }
+
+
+    const handleRegistrarPago = cuota => {
+
+        if (
+            !canManage ||
+            !PAGOS_REGISTRO_QA_MODE ||
+            cuota?.ruta_activa !== true ||
+            !esIdValido(cuota?.cuota_id) ||
+            cuotaSeleccionada ||
+            operacionRecuperada
+        ) return
+
+        const estado =
+            actualizarOperacionPendiente()
+
+        if (estado.pendiente || estado.error) return
+
+        setCuotaSeleccionada(cuota)
+
+    }
+
+
+    const handleRecuperarPago = () => {
+
+        if (
+            !canManage ||
+            !PAGOS_REGISTRO_QA_MODE ||
+            cuotaSeleccionada ||
+            operacionRecuperada
+        ) return
+
+        const estado =
+            actualizarOperacionPendiente()
+
+        if (!estado.pendiente || estado.error) return
+
+        setOperacionRecuperada(
+            estado.pendiente
+        )
+
+    }
+
+
+    const handleCerrarPago = () => {
+
+        setCuotaSeleccionada(null)
+
+        setOperacionRecuperada(null)
+
+        actualizarOperacionPendiente()
+
+    }
 
 
     // Consultas independientes
@@ -195,7 +428,7 @@ const PagosPageContent = ({ usuario }) => {
                         }
                     >
 
-                        <RefreshCw size={17}/>
+                        <RefreshCw size={17} />
 
                         Actualizar
 
@@ -204,6 +437,53 @@ const PagosPageContent = ({ usuario }) => {
                 }
 
             />
+
+
+            {import.meta.env.DEV && (
+                estadoOperacion.pendiente ||
+                estadoOperacion.error
+            ) && (
+
+                    <div className="
+        flex flex-wrap items-center
+        justify-between gap-3
+        rounded-card border border-warning/30
+        bg-warning/5 p-4
+    ">
+
+                        <div className="space-y-1">
+
+                            <p className="font-semibold text-warning">
+                                Operación de pago pendiente
+                            </p>
+
+                            <p className="text-sm text-muted">
+
+                                {estadoOperacion.error ||
+                                    `Existe una operación sin resolver para la cuota #${estadoOperacion.pendiente?.datos.cuota_id}.`
+                                }
+
+                            </p>
+
+                        </div>
+
+                        <Button
+                            variant="secondary"
+                            onClick={handleRecuperarPago}
+                            disabled={
+                                !PAGOS_REGISTRO_QA_MODE ||
+                                Boolean(estadoOperacion.error) ||
+                                Boolean(cuotaSeleccionada) ||
+                                Boolean(operacionRecuperada)
+                            }
+                        >
+                            Recuperar operación
+                        </Button>
+
+                    </div>
+
+                )}
+
 
 
             {resumenQuery.isError ? (
@@ -269,6 +549,14 @@ const PagosPageContent = ({ usuario }) => {
                         cuotas={paginatedData}
                         isLoading={activeQuery.isPending}
                         hasFilters={filters.hasFilters}
+                        onRegistrarPago={handleRegistrarPago}
+                        registroDeshabilitado={
+                            !PAGOS_REGISTRO_QA_MODE ||
+                            Boolean(estadoOperacion.pendiente) ||
+                            Boolean(estadoOperacion.error) ||
+                            Boolean(cuotaSeleccionada) ||
+                            Boolean(operacionRecuperada)
+                        }
                     />
 
                 ) : (
@@ -285,54 +573,75 @@ const PagosPageContent = ({ usuario }) => {
                 {!activeQuery.isPending &&
                     !activeQuery.isError && (
 
-                    <div className="
+                        <div className="
                         flex flex-wrap items-center
                         justify-between gap-3
                         border-t border-border p-4
                     ">
 
-                        <p className="text-xs text-muted">
+                            <p className="text-xs text-muted">
 
-                            {totalItems} registros encontrados
+                                {totalItems} registros encontrados
 
-                        </p>
+                            </p>
 
-                        <div className="
+                            <div className="
                             flex items-center gap-3
                         ">
 
-                            <Button
-                                variant="secondary"
-                                disabled={currentPage <= 1}
-                                onClick={() => goToPage(
-                                    currentPage - 1
-                                )}
-                            >
-                                Anterior
-                            </Button>
+                                <Button
+                                    variant="secondary"
+                                    disabled={currentPage <= 1}
+                                    onClick={() => goToPage(
+                                        currentPage - 1
+                                    )}
+                                >
+                                    Anterior
+                                </Button>
 
-                            <span className="text-xs text-muted">
+                                <span className="text-xs text-muted">
 
-                                Página {currentPage} de{' '}
-                                {Math.max(totalPages, 1)}
+                                    Página {currentPage} de{' '}
+                                    {Math.max(totalPages, 1)}
 
-                            </span>
+                                </span>
 
-                            <Button
-                                variant="secondary"
-                                disabled={
-                                    currentPage >= totalPages
-                                }
-                                onClick={() => goToPage(
-                                    currentPage + 1
-                                )}
-                            >
-                                Siguiente
-                            </Button>
+                                <Button
+                                    variant="secondary"
+                                    disabled={
+                                        currentPage >= totalPages
+                                    }
+                                    onClick={() => goToPage(
+                                        currentPage + 1
+                                    )}
+                                >
+                                    Siguiente
+                                </Button>
+
+                            </div>
 
                         </div>
 
-                    </div>
+                    )}
+
+                {(cuotaSeleccionada || operacionRecuperada) && (
+
+                    <PagoFormModal
+
+                        key={
+                            operacionRecuperada?.idempotencyKey ??
+                            `cuota-${cuotaSeleccionada?.cuota_id}`
+                        }
+
+                        cuota={cuotaSeleccionada}
+
+                        usuarioId={usuario.id}
+
+                        operacionRecuperada={operacionRecuperada}
+
+                        onClose={handleCerrarPago}
+
+                    />
 
                 )}
 
