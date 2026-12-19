@@ -493,6 +493,8 @@ export const CreditoFormModal = ({
 
 
     // Actualizar las consultas afectadas
+    // Actualizar las consultas afectadas
+
     const actualizarConsultasCredito = () => {
 
         void Promise.allSettled([
@@ -506,6 +508,18 @@ export const CreditoFormModal = ({
             queryClient.invalidateQueries({
 
                 queryKey: ['clientes']
+
+            }),
+
+            queryClient.invalidateQueries({
+
+                queryKey: ['caja']
+
+            }),
+
+            queryClient.invalidateQueries({
+
+                queryKey: ['cierres']
 
             })
 
