@@ -78,6 +78,19 @@ import { useQueryClient } from '@tanstack/react-query'
 
 import { toast } from 'sonner'
 
+import {
+    useBloqueoContable
+} from '../../cierres/hooks/useBloqueoContable'
+
+import {
+    BloqueoContableAlert
+} from '../../cierres/components/BloqueoContableAlert'
+
+import {
+    validarCierreCredito
+} from '../utils/cierresCredito'
+
+
 
 // Opciones de periodicidad
 
@@ -104,7 +117,7 @@ export const CreditoFormModal = ({
     operacionRecuperada = null
 }) => {
 
-    const { usuario } = useAuth()
+    const { usuario, sessionId } = useAuth()
 
     // 1. Estados del formulario
     const [currentStep, setCurrentStep] = useState(operacionRecuperada ? 2 : 1)
@@ -232,6 +245,47 @@ export const CreditoFormModal = ({
         creditoVerificado !== null
 
         : registroDemoActivo && isSuccess
+
+
+    // ==========================================
+    // PROTECCIÓN DE CIERRES CONTABLES
+    // ==========================================
+
+    const fechaContable =
+        datosValidados?.fecha_desembolso ?? null
+
+
+    const verificarCierreRegistro =
+
+        isOpen &&
+
+        registroQAActivo &&
+
+        currentStep === 2 &&
+
+        !operacionIniciada &&
+
+        !registroConfirmado &&
+
+        Boolean(fechaContable)
+
+
+    const bloqueoRegistro = useBloqueoContable({
+
+        usuarioId: usuario?.id,
+
+        sessionId,
+
+        rutaId: cliente?.ruta_id,
+
+        fecha: fechaContable,
+
+        alcance: 'desde',
+
+        enabled: verificarCierreRegistro
+
+    })
+
 
     const isBusy =
         isPending ||
@@ -639,6 +693,33 @@ export const CreditoFormModal = ({
 
                     // Preparar únicamente una operación nueva
                     if (!operacionRef.current) {
+
+
+                        await validarCierreCredito(
+
+                            bloqueoRegistro,
+
+                            cliente.ruta_id,
+
+                            datosValidados.fecha_desembolso
+
+                        )
+
+
+                        // Comprobar nuevamente la identidad
+                        // después de la consulta asíncrona.
+
+                        if (
+                            validarIdentidadSolicitud(usuarioId) !==
+                            tokenOriginal
+                        ) {
+
+                            throw new Error(
+                                'La sesión cambió durante la validación contable.'
+                            )
+
+                        }
+
 
                         const payload =
                             construirCreditoPayload({
@@ -1678,6 +1759,23 @@ export const CreditoFormModal = ({
                         )}
 
 
+                        {/* Protección de cierres contables */}
+
+                        {verificarCierreRegistro && (
+
+                            <BloqueoContableAlert
+
+                                bloqueo={bloqueoRegistro}
+
+                                fechaOperacion={fechaContable}
+
+                                operacion="registrar este crédito"
+
+                            />
+
+                        )}
+
+
                         {/* Error local de preparación */}
 
                         {errorOperacion && (
@@ -2020,13 +2118,26 @@ export const CreditoFormModal = ({
                                     loading={isPending}
 
                                     disabled={
+
                                         isBusy ||
+
                                         !registroHabilitado ||
+
                                         (
                                             registroQAActivo &&
                                             !operacionIniciada &&
                                             !previewData
+                                        ) ||
+
+                                        (
+                                            registroQAActivo &&
+                                            !operacionIniciada &&
+                                            (
+                                                !fechaContable ||
+                                                !bloqueoRegistro.permitido
+                                            )
                                         )
+
                                     }
 
                                     onClick={handleConfirmar}

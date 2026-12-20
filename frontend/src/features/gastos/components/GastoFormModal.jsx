@@ -52,12 +52,38 @@ import {
 } from '../hooks/useGastoMutations'
 
 
+import {
+    useAuth
+} from '../../../hooks/useAuth'
+
+import {
+    useBloqueoContable
+} from '../../cierres/hooks/useBloqueoContable'
+
+import {
+    BloqueoContableAlert
+} from '../../cierres/components/BloqueoContableAlert'
+
+import {
+    verificarCierresGasto
+} from '../utils/verificarCierreGasto'
+
+
+
 export const GastoFormModal = ({
     usuarioId,
     rutas = [],
     recuperada,
     onClose
 }) => {
+
+    const {
+
+        usuario,
+
+        sessionId
+
+    } = useAuth()
 
     const [form, setForm] = useState({
         ruta_id: '',
@@ -298,6 +324,31 @@ export const GastoFormModal = ({
             !GASTOS_REGISTRO_QA_MODE
         ) return
 
+        if (!sesionValida) {
+
+            setMensaje(
+
+                'No fue posible verificar la sesión actual.'
+
+            )
+
+            return
+
+        }
+
+
+        if (fechaActual !== hoyColombia()) {
+
+            setMensaje(
+
+                'La fecha ha cambiado. Vuelve a revisar los datos del gasto.'
+
+            )
+
+            return
+
+        }
+
         const resultado = gastosSchema.safeParse({
             ...form,
             fecha_operacion: hoyColombia()
@@ -336,40 +387,159 @@ export const GastoFormModal = ({
 
         void ejecutar(async sesion => {
 
+
+            // Verificar sesión
+
             validarSesionSolicitud(sesion)
 
+
+            // ==========================================
+            // IDENTIFICAR OPERACIONES PENDIENTES
+            // ==========================================
+
             const anterior = leerOperacion(usuarioId)
+
 
             if (anterior) {
 
                 setOperacion(anterior)
+
                 setEstado('sin_verificar')
+
                 setVistaRecuperacion(true)
 
                 setMensaje(
+
                     'Existe una operación pendiente de resolución.'
+
                 )
 
                 return
+
             }
+
+
+            // ==========================================
+            // VERIFICAR DISPONIBILIDAD CONTABLE
+            // ==========================================
+
+            if (
+
+                !puedeRegistrarGasto ||
+
+                sesion.sessionId !== sessionId ||
+
+                resultado.data.ruta_id !== rutaId
+
+            ) {
+
+                setMensaje(
+
+                    'No es posible registrar el gasto con la información actual.'
+
+                )
+
+                return
+
+            }
+
+
+            const estadoContable = await verificarCierresGasto({
+
+                tipo: 'registro',
+
+                rutaId: resultado.data.ruta_id,
+
+                fecha: resultado.data.fecha_operacion,
+
+                refetch: bloqueoGasto.refetch
+
+            })
+
+
+            // Verificar que la sesión sigue siendo válida
+
+            validarSesionSolicitud(sesion)
+
+
+            if (estadoContable === 'BLOQUEADO') {
+
+                setMensaje(
+
+                    'Existe un cierre vigente que impide registrar el gasto.'
+
+                )
+
+                return
+
+            }
+
+
+            if (estadoContable === 'CAMBIO_FECHA') {
+
+                setMensaje(
+
+                    'La fecha ha cambiado. Revisa nuevamente los datos del gasto.'
+
+                )
+
+                return
+
+            }
+
+
+            if (estadoContable !== 'PERMITIDO') {
+
+                setMensaje(
+
+                    'No fue posible verificar el estado contable de la ruta. Intenta nuevamente.'
+
+                )
+
+                return
+
+            }
+
+
+            // ==========================================
+            // PREPARAR INFORMACIÓN DEL GASTO
+            // ==========================================
 
             const datos = {
+
                 ...resultado.data,
+
                 monto: aTexto(
+
                     aCentavos(resultado.data.monto)
+
                 )
+
             }
 
+
+            // ==========================================
+            // GUARDAR OPERACIÓN PENDIENTE
+            // ==========================================
+
             const op = guardarOperacion(
+
                 usuarioId,
+
                 datos
+
             )
 
+
             setOperacion(op)
+
             setEstado('sin_verificar')
 
-            // No cambiar la vista mientras se registra.
+
+            // Conservar el mecanismo existente de envío
+
             await enviar(op, sesion)
+
         })
     }
 
@@ -431,6 +601,102 @@ export const GastoFormModal = ({
         vistaRecuperacion && Boolean(operacion)
 
     const montoCentavos = aCentavos(form.monto)
+
+
+    // ==========================================
+    // CONTEXTO CONTABLE DEL GASTO
+    // ==========================================
+
+    const rutaId = Number(form.ruta_id)
+
+
+    const rutaSeleccionadaValida = Boolean(
+
+        Number.isInteger(rutaId) &&
+
+        rutaId > 0 &&
+
+        rutas.some(ruta =>
+
+            Number(ruta.id) === rutaId &&
+
+            ruta.activa === true
+
+        )
+
+    )
+
+
+    const sesionValida = Boolean(
+
+        usuario?.id === usuarioId &&
+
+        sessionId
+
+    )
+
+
+    const esGastoNuevo = Boolean(
+
+        !operacion &&
+
+        !recuperada &&
+
+        !modoRecuperacion
+
+    )
+
+
+    // ==========================================
+    // CONSULTAR RESTRICCIONES CONTABLES
+    // ==========================================
+
+    const bloqueoGasto = useBloqueoContable({
+
+        usuarioId,
+
+        sessionId,
+
+        rutaId,
+
+        fecha: fechaActual,
+
+        alcance: 'desde',
+
+        enabled: Boolean(
+
+            esGastoNuevo &&
+
+            sesionValida &&
+
+            rutaSeleccionadaValida &&
+
+            GASTOS_REGISTRO_QA_MODE
+
+        )
+
+    })
+
+
+    // ==========================================
+    // DISPONIBILIDAD DEL REGISTRO
+    // ==========================================
+
+    const puedeRegistrarGasto = Boolean(
+
+        esGastoNuevo &&
+
+        sesionValida &&
+
+        rutaSeleccionadaValida &&
+
+        GASTOS_REGISTRO_QA_MODE &&
+
+        bloqueoGasto.permitido &&
+
+        !ocupado
+
+    )
 
     const puedeReintentar =
         GASTOS_REGISTRO_QA_MODE &&
@@ -732,6 +998,53 @@ export const GastoFormModal = ({
                     </div>
 
 
+                    {/* Restricciones contables */}
+
+                    {esGastoNuevo &&
+
+                        rutaSeleccionadaValida && (
+
+                            <BloqueoContableAlert
+
+                                bloqueo={bloqueoGasto}
+
+                                fechaOperacion={fechaActual}
+
+                                operacion="registrar nuevos gastos"
+
+                            />
+
+                        )}
+
+
+                    {/* Verificación contable */}
+
+                    {esGastoNuevo &&
+
+                        rutaSeleccionadaValida &&
+
+                        bloqueoGasto.verificando &&
+
+                        !bloqueoGasto.bloqueado && (
+
+                            <p
+
+                                role="status"
+
+                                className="
+                text-sm text-muted
+            "
+
+                            >
+
+                                Verificando el estado contable
+                                de la ruta...
+
+                            </p>
+
+                        )}
+
+
                     {/* Descripción */}
 
                     <div>
@@ -868,16 +1181,35 @@ export const GastoFormModal = ({
                         </Button>
 
                         <Button
+
                             type="submit"
+
                             loading={ocupado}
-                            disabled={!GASTOS_REGISTRO_QA_MODE}
+
+                            disabled={!puedeRegistrarGasto}
+
                         >
 
-                            <Receipt size={18} />
+                            {!ocupado && (
+
+                                <Receipt
+                                    size={18}
+                                    aria-hidden="true"
+                                />
+
+                            )}
 
                             {ocupado
+
                                 ? 'Procesando gasto...'
-                                : 'Registrar gasto'}
+
+                                : bloqueoGasto.verificando
+
+                                    ? 'Verificando jornada...'
+
+                                    : 'Registrar gasto'
+
+                            }
 
                         </Button>
 

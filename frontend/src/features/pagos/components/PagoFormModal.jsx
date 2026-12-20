@@ -53,6 +53,33 @@ import {
 } from '../utils/pagoErrors'
 
 
+import {
+    useAuth
+} from '../../../hooks/useAuth'
+
+import {
+    obtenerFechaColombia
+} from '../../caja/utils/cajaConfig'
+
+import {
+    esIdCajaValido
+} from '../../caja/utils/cajaValidations'
+
+import {
+    useBloqueoContable
+} from '../../cierres/hooks/useBloqueoContable'
+
+import {
+    BloqueoContableAlert
+} from '../../cierres/components/BloqueoContableAlert'
+
+import {
+    verificarJornadaPago
+} from '../utils/verificarJornadaPago'
+
+
+
+
 export const PagoFormModal = ({
     cuota,
     usuarioId,
@@ -61,6 +88,15 @@ export const PagoFormModal = ({
 }) => {
 
     const queryClient = useQueryClient()
+
+    const {
+
+        usuario,
+
+        sessionId
+
+    } = useAuth()
+
 
     const registroMutation = useRegistrarPago()
 
@@ -92,6 +128,106 @@ export const PagoFormModal = ({
         useState(false)
 
     const saldo = cuota?.saldo_pendiente ?? '0.00'
+
+    // ==========================================
+    // CONTEXTO CONTABLE DEL PAGO
+    // ==========================================
+
+    const fechaOperacion = obtenerFechaColombia()
+
+
+    const rutaId = esIdCajaValido(cuota?.ruta_id)
+
+        ? Number(cuota.ruta_id)
+
+        : null
+
+
+    const sesionValida = Boolean(
+
+        usuario?.id === usuarioId &&
+
+        sessionId
+
+    )
+
+
+    // Determinar si estamos registrando
+    // una operación nueva
+
+    const esPagoNuevo = Boolean(
+
+        cuota &&
+
+        !operacion &&
+
+        !operacionRecuperada &&
+
+        !pagoConfirmado &&
+
+        !operacionDescartada
+
+    )
+
+
+    // ==========================================
+    // BLOQUEO CONTABLE
+    // ==========================================
+
+    const bloqueoPago = useBloqueoContable({
+
+        usuarioId,
+
+        sessionId,
+
+        rutaId,
+
+        fecha: fechaOperacion,
+
+        alcance: 'dia',
+
+        enabled: Boolean(
+
+            esPagoNuevo &&
+
+            sesionValida &&
+
+            rutaId &&
+
+            cuota?.ruta_activa === true &&
+
+            import.meta.env.DEV &&
+
+            PAGOS_REGISTRO_QA_MODE
+
+        )
+
+    })
+
+
+    // ==========================================
+    // DISPONIBILIDAD DE REGISTRO
+    // ==========================================
+
+    const puedeRegistrarPagoNuevo = Boolean(
+
+        esPagoNuevo &&
+
+        sesionValida &&
+
+        rutaId &&
+
+        cuota?.ruta_activa === true &&
+
+        import.meta.env.DEV &&
+
+        PAGOS_REGISTRO_QA_MODE &&
+
+        bloqueoPago.permitido &&
+
+        !procesando
+
+    )
 
     const {
 
@@ -284,19 +420,118 @@ export const PagoFormModal = ({
 
                     let actual = operacionRef.current
 
+
                     if (!actual) {
 
+
+                        // ==========================================
+                        // VALIDACIÓN DE NUEVO PAGO
+                        // ==========================================
+
                         if (
+
                             tipo !== 'registrar' ||
+
                             !datos ||
+
                             cuota?.ruta_activa !== true
+
                         ) {
 
                             throw new Error(
+
                                 'No existe una operación válida.'
+
                             )
 
                         }
+
+
+                        if (
+
+                            !esPagoNuevo ||
+
+                            !sesionValida ||
+
+                            !rutaId
+
+                        ) {
+
+                            setMensaje(
+
+                                'No fue posible identificar la ruta o la sesión del pago.'
+
+                            )
+
+                            return
+
+                        }
+
+
+                        // ==========================================
+                        // VERIFICACIÓN CONTABLE PREVIA
+                        // ==========================================
+
+                        const estadoJornada =
+                            await verificarJornadaPago({
+
+                                rutaId,
+
+                                fecha: fechaOperacion,
+
+                                refetch: bloqueoPago.refetch
+
+                            })
+
+
+                        // Verificar que continúa siendo
+                        // la misma sesión autenticada
+
+                        validarSesionSolicitud(sesionOriginal)
+
+
+                        if (estadoJornada === 'CERRADA') {
+
+                            setMensaje(
+
+                                'La jornada está cerrada. No es posible registrar nuevos pagos para esta ruta.'
+
+                            )
+
+                            return
+
+                        }
+
+
+                        if (estadoJornada === 'CAMBIO_FECHA') {
+
+                            setMensaje(
+
+                                'La fecha ha cambiado. Cierra el formulario y consulta nuevamente la cuota.'
+
+                            )
+
+                            return
+
+                        }
+
+
+                        if (estadoJornada !== 'ABIERTA') {
+
+                            setMensaje(
+
+                                'No fue posible verificar el estado contable de la jornada. Intenta nuevamente.'
+
+                            )
+
+                            return
+
+                        }
+
+
+                        // ==========================================
+                        // CREAR OPERACIÓN PENDIENTE
+                        // ==========================================
 
                         actual = guardarOperacionPendiente({
 
@@ -308,6 +543,7 @@ export const PagoFormModal = ({
                             datos
 
                         })
+
 
                         operacionRef.current = actual
 
@@ -484,6 +720,33 @@ export const PagoFormModal = ({
 
                     break
 
+
+
+                case 'DIA_CERRADO':
+
+                    setMensaje(
+
+                        'La jornada fue cerrada. Verifica el estado de la operación antes de intentar registrar otro pago.'
+
+                    )
+
+
+                    void queryClient.invalidateQueries({
+
+                        queryKey: ['cierres']
+
+                    })
+
+
+                    void queryClient.invalidateQueries({
+
+                        queryKey: ['caja']
+
+                    })
+
+
+                    break
+
                 default:
 
                     setMensaje(
@@ -505,18 +768,51 @@ export const PagoFormModal = ({
 
     const onSubmit = valores => {
 
+
+        if (!puedeRegistrarPagoNuevo) {
+
+            return
+
+        }
+
+
+        if (fechaOperacion !== obtenerFechaColombia()) {
+
+            setMensaje(
+
+                'La fecha ha cambiado. Cierra el formulario y consulta nuevamente la cuota.'
+
+            )
+
+            return
+
+        }
+
+
         const centavos =
             aCentavos(valores.monto)
+
 
         const saldoEsperado =
             aCentavos(saldo)
 
+
         if (
+
             centavos === null ||
+
             saldoEsperado === null ||
+
             centavos <= 0n ||
-            saldoEsperado < centavos
-        ) return
+
+            centavos > saldoEsperado
+
+        ) {
+
+            return
+
+        }
+
 
         return ejecutarOperacion('registrar', {
 
@@ -694,6 +990,75 @@ export const PagoFormModal = ({
                         className="space-y-4"
                     >
 
+                        {/* Restricción contable de la jornada */}
+
+                        {esPagoNuevo && (
+
+                            <BloqueoContableAlert
+
+                                bloqueo={bloqueoPago}
+
+                                fechaOperacion={fechaOperacion}
+
+                                operacion="registrar nuevos pagos"
+
+                            />
+
+                        )}
+
+
+                        {/* Ruta no disponible */}
+
+                        {esPagoNuevo && !rutaId && (
+
+                            <div
+
+                                role="alert"
+
+                                className="
+            rounded-control
+            border border-danger/20
+            bg-danger/5
+            p-3
+            text-sm text-danger
+        "
+
+                            >
+
+                                No fue posible identificar la ruta
+                                correspondiente a esta cuota.
+
+                            </div>
+
+                        )}
+
+
+                        {/* Verificación en curso */}
+
+                        {esPagoNuevo &&
+
+                            bloqueoPago.verificando &&
+
+                            !bloqueoPago.bloqueado && (
+
+                                <p
+
+                                    role="status"
+
+                                    className="
+                text-sm text-muted
+            "
+
+                                >
+
+                                    Verificando el estado contable
+                                    de la jornada...
+
+                                </p>
+
+                            )}
+
+
                         <div className="
                             rounded-control border border-border
                             bg-slate-50 p-4 space-y-3
@@ -754,7 +1119,7 @@ export const PagoFormModal = ({
                                 <Button
                                     type="button"
                                     variant="ghost"
-                                    disabled={procesando}
+                                    disabled={!puedeRegistrarPagoNuevo}
                                     onClick={() => setValue(
                                         'monto',
                                         saldo,
@@ -773,7 +1138,7 @@ export const PagoFormModal = ({
                                 type="text"
                                 inputMode="decimal"
                                 placeholder="Ej. 20000"
-                                disabled={procesando}
+                                disabled={!puedeRegistrarPagoNuevo}
                                 {...register('monto')}
                                 className="
                                     w-full rounded-control
@@ -804,7 +1169,7 @@ export const PagoFormModal = ({
 
                             <select
                                 id="pago-metodo"
-                                disabled={procesando}
+                                disabled={!puedeRegistrarPagoNuevo}
                                 {...register('metodo_pago')}
                                 className="
                                     w-full rounded-control
@@ -880,7 +1245,7 @@ export const PagoFormModal = ({
 
                     <Button
                         variant="secondary"
-                        disabled={procesando}
+                        disabled={!puedeRegistrarPagoNuevo}
                         onClick={handleClose}
                     >
 
@@ -907,7 +1272,7 @@ export const PagoFormModal = ({
 
                                 <Button
                                     variant="secondary"
-                                    disabled={procesando}
+                                    disabled={!puedeRegistrarPagoNuevo}
                                     onClick={() =>
                                         ejecutarOperacion('verificar')
                                     }
@@ -951,17 +1316,26 @@ export const PagoFormModal = ({
                         !operacion && (
 
                             <Button
+
                                 type="button"
-                                disabled={
-                                    procesando ||
-                                    !PAGOS_REGISTRO_QA_MODE
-                                }
+
+                                disabled={!puedeRegistrarPagoNuevo}
+
+                                loading={procesando}
+
                                 onClick={event =>
                                     handleSubmit(onSubmit)(event)
                                 }
+
                             >
 
-                                Confirmar pago
+                                {procesando
+
+                                    ? 'Procesando...'
+
+                                    : 'Confirmar pago'
+
+                                }
 
                             </Button>
 

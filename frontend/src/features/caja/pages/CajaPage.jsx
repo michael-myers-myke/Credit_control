@@ -66,6 +66,24 @@ import {
     esFechaCajaValida
 } from '../utils/cajaValidations'
 
+import {
+
+    useBloqueoContable
+
+} from '../../cierres/hooks/useBloqueoContable'
+
+import {
+
+    BloqueoContableAlert
+
+} from '../../cierres/components/BloqueoContableAlert'
+
+import {
+
+    buscarBloqueo
+
+} from '../../cierres/utils/bloqueoContable'
+
 
 // Página principal del módulo
 
@@ -268,6 +286,27 @@ const CajaContent = ({
     const esFechaActual = fecha === hoy
 
 
+    // ==========================================
+    // VERIFICAR BLOQUEO CONTABLE
+    // ==========================================
+
+    const bloqueoCaja = useBloqueoContable({
+
+        usuarioId: usuario.id,
+
+        sessionId,
+
+        rutaId,
+
+        fecha,
+
+        alcance: 'dia',
+
+        enabled: filtrosValidos
+
+    })
+
+
     const saldoDisponible =
 
         aCentavosCaja(caja?.caja_final) !== null
@@ -287,6 +326,8 @@ const CajaContent = ({
 
         saldoDisponible &&
 
+        bloqueoCaja.permitido &&
+
         !actualizando &&
 
         !verificandoCaja &&
@@ -301,9 +342,26 @@ const CajaContent = ({
     // ACTUALIZACIÓN MANUAL
     // ==========================================
 
+    // ==========================================
+    // ACTUALIZACIÓN MANUAL
+    // ==========================================
+
     const actualizarCaja = async () => {
 
-        if (actualizando) return
+        if (
+
+            actualizando ||
+
+            verificandoCaja ||
+
+            movimientoModal
+
+        ) {
+
+            return
+
+        }
+
 
         if (!filtrosValidos) {
 
@@ -313,13 +371,16 @@ const CajaContent = ({
 
         }
 
-        await Promise.all([
+
+        await Promise.allSettled([
 
             consultaRutas.refetch(),
 
             consultaCaja.refetch(),
 
-            consultaMovimientos.refetch()
+            consultaMovimientos.refetch(),
+
+            bloqueoCaja.refetch()
 
         ])
 
@@ -331,7 +392,12 @@ const CajaContent = ({
     // CONTROL DEL MODAL DE MOVIMIENTOS
     // ==========================================
 
+    // ==========================================
+    // ABRIR MOVIMIENTO DE CAJA
+    // ==========================================
+
     const abrirMovimiento = async () => {
+
 
         if (
 
@@ -340,14 +406,18 @@ const CajaContent = ({
             verificandoRef.current
 
         ) {
+
             return
+
         }
 
 
         if (fecha !== obtenerFechaColombia()) {
 
             toast.error(
+
                 'Selecciona la fecha actual para registrar movimientos.'
+
             )
 
             return
@@ -358,7 +428,9 @@ const CajaContent = ({
         if (!navigator.onLine) {
 
             toast.error(
+
                 'Verifica tu conexión antes de registrar un movimiento.'
+
             )
 
             return
@@ -373,24 +445,45 @@ const CajaContent = ({
 
         try {
 
+
+            // ==========================================
+            // CONSULTAR INFORMACIÓN ACTUALIZADA
+            // ==========================================
+
             const [
 
                 resultadoCaja,
 
-                resultadoMovimientos
+                resultadoMovimientos,
+
+                resultadoCierres
 
             ] = await Promise.all([
 
                 consultaCaja.refetch({
+
                     throwOnError: true
+
                 }),
 
                 consultaMovimientos.refetch({
+
                     throwOnError: true
+
+                }),
+
+                bloqueoCaja.refetch({
+
+                    throwOnError: true
+
                 })
 
             ])
 
+
+            // ==========================================
+            // VERIFICAR CONSULTAS
+            // ==========================================
 
             if (
 
@@ -398,18 +491,58 @@ const CajaContent = ({
 
                 !resultadoMovimientos.isSuccess ||
 
+                !resultadoCierres.isSuccess ||
+
                 resultadoCaja.fetchStatus !== 'idle' ||
 
-                resultadoMovimientos.fetchStatus !== 'idle'
+                resultadoMovimientos.fetchStatus !== 'idle' ||
+
+                resultadoCierres.fetchStatus !== 'idle'
 
             ) {
 
                 throw new Error(
-                    'No se pudo verificar la información de caja.'
+
+                    'No fue posible verificar el estado de la caja.'
+
                 )
 
             }
 
+
+            // ==========================================
+            // VERIFICAR CIERRE CONTABLE
+            // ==========================================
+
+            const cierreVigente = buscarBloqueo({
+
+                cierres: resultadoCierres.data,
+
+                rutaId,
+
+                fecha,
+
+                alcance: 'dia'
+
+            })
+
+
+            if (cierreVigente) {
+
+                toast.warning(
+
+                    'La jornada está cerrada. No se pueden registrar movimientos de caja.'
+
+                )
+
+                return
+
+            }
+
+
+            // ==========================================
+            // VERIFICAR SALDO ACTUALIZADO
+            // ==========================================
 
             const cajaActualizada = resultadoCaja.data
 
@@ -431,11 +564,17 @@ const CajaContent = ({
             ) {
 
                 throw new Error(
-                    'La información de caja no es válida.'
+
+                    'La información financiera no es válida.'
+
                 )
 
             }
 
+
+            // ==========================================
+            // ABRIR MODAL
+            // ==========================================
 
             setMovimientoModal({
 
@@ -449,10 +588,13 @@ const CajaContent = ({
 
             })
 
+
         } catch {
 
             toast.error(
-                'No fue posible verificar el saldo actualizado. Intenta nuevamente.'
+
+                'No fue posible verificar el saldo y el estado contable de la jornada.'
+
             )
 
         } finally {
@@ -614,12 +756,34 @@ const CajaContent = ({
 
             )}
 
+            {/* Estado de bloqueo contable */}
+
+            {filtrosValidos && (
+
+                <BloqueoContableAlert
+
+                    bloqueo={bloqueoCaja}
+
+                    fechaOperacion={fecha}
+
+                    operacion="registrar movimientos de caja"
+
+                />
+
+            )}
+
 
             {/* Consulta histórica */}
 
             {esAdmin &&
+
                 filtrosValidos &&
-                !esFechaActual && (
+
+                !esFechaActual &&
+
+                bloqueoCaja.disponible &&
+
+                !bloqueoCaja.bloqueado && (
 
                     <div
                         role="status"
@@ -911,6 +1075,8 @@ const CajaContent = ({
                         consultaMovimientos.isSuccess &&
 
                         saldoDisponible &&
+
+                        bloqueoCaja.permitido &&
 
                         !actualizando &&
 

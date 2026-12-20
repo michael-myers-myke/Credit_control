@@ -30,7 +30,7 @@ import {
 
 import {
     cajaMovimientoSchema
-} from '../schemas/cajaSchema'
+} from '../Schemas/cajaSchema'
 
 import {
     useRegistrarMovimientoCaja

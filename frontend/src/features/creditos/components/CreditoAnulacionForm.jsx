@@ -17,6 +17,26 @@ import {
     useAnularCredito
 } from '../hooks/useCreditoMutations'
 
+import {
+    useAuth
+} from '../../../hooks/useAuth'
+
+import {
+    useBloqueoContable
+} from '../../cierres/hooks/useBloqueoContable'
+
+import {
+    BloqueoContableAlert
+} from '../../cierres/components/BloqueoContableAlert'
+
+import {
+    fechaAnulacion,
+    validarCierreCredito
+} from '../utils/cierresCredito'
+
+
+
+
 
 const TIPOS_ANULACION = [
 
@@ -50,6 +70,13 @@ export const CreditoAnulacionForm = ({
     onBusyChange
 }) => {
 
+    const { sessionId } = useAuth()
+
+    const [
+        verificandoCierre,
+        setVerificandoCierre
+    ] = useState(false)
+
     const [tipo, setTipo] = useState('')
 
     const [motivo, setMotivo] = useState('')
@@ -81,7 +108,50 @@ export const CreditoAnulacionForm = ({
     )
 
 
-    const isBusy = mutation.isPending
+    // ==========================================
+    // PROTECCIÓN DE CIERRES CONTABLES
+    // ==========================================
+
+    const fechaContable = fechaAnulacion(
+
+        tipo,
+
+        credito?.fecha_desembolso
+
+    )
+
+
+    const verificarCierreAnulacion =
+
+        tipoValido &&
+
+        !requiereVerificacion &&
+
+        Boolean(fechaContable)
+
+
+    const bloqueoAnulacion = useBloqueoContable({
+
+        usuarioId,
+
+        sessionId,
+
+        rutaId: credito?.ruta_id,
+
+        fecha: fechaContable,
+
+        alcance: 'desde',
+
+        enabled: verificarCierreAnulacion
+
+    })
+
+
+    const isBusy =
+
+        mutation.isPending ||
+
+        verificandoCierre
 
 
     const bloquearFormulario =
@@ -89,10 +159,18 @@ export const CreditoAnulacionForm = ({
 
 
     const puedeConfirmar =
+
         tipoValido &&
+
         motivoValido &&
+
         confirmado &&
-        !bloquearFormulario
+
+        !bloquearFormulario &&
+
+        Boolean(fechaContable) &&
+
+        bloqueoAnulacion.permitido
 
 
     const handleSubmit = async event => {
@@ -112,8 +190,43 @@ export const CreditoAnulacionForm = ({
 
         setError(null)
 
+        setVerificandoCierre(true)
+
 
         try {
+
+            // Validar antes de enviar la anulación.
+
+            try {
+
+                await validarCierreCredito(
+
+                    bloqueoAnulacion,
+
+                    credito.ruta_id,
+
+                    fechaContable,
+
+                    tipo
+
+                )
+
+            } catch (errorContable) {
+
+                setError(
+
+                    errorContable?.message ||
+
+                    'No fue posible validar los cierres contables.'
+
+                )
+
+                setConfirmado(false)
+
+                return
+
+            }
+
 
             const resultado =
                 await mutation.mutateAsync({
@@ -161,6 +274,8 @@ export const CreditoAnulacionForm = ({
         } finally {
 
             submittingRef.current = false
+
+            setVerificandoCierre(false)
 
             onBusyChange?.(false)
 
@@ -365,6 +480,23 @@ export const CreditoAnulacionForm = ({
                 </div>
 
             </div>
+
+
+            {/* Protección de cierres contables */}
+
+            {verificarCierreAnulacion && (
+
+                <BloqueoContableAlert
+
+                    bloqueo={bloqueoAnulacion}
+
+                    fechaOperacion={fechaContable}
+
+                    operacion="anular este crédito"
+
+                />
+
+            )}
 
 
             {/* Confirmación explícita */}
