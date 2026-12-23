@@ -11,7 +11,7 @@ const pagosRouter = require('./routes/pagos.routes');
 const gastosRouter = require('./routes/gastos.routes');
 const cajaRouter = require('./routes/caja.routes');
 const cierresRouter = require('./routes/cierres.routes');
-
+const dashboardRouter = require('./routes/dashboard.routes');
 
 
 const app = express();
@@ -30,6 +30,7 @@ app.use('/api/pagos', pagosRouter);
 app.use('/api/gastos', gastosRouter);
 app.use('/api/caja', cajaRouter);
 app.use('/api/cierres', cierresRouter);
+app.use('/api/dashboard', dashboardRouter);
 
 
 
