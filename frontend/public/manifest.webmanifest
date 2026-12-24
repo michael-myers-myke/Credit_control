@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Credit Control",
+  "short_name": "Credit Control",
+  "lang": "es-CO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#172554",
+  "icons": [
+    { "src": "/icons/credit-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/credit-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/credit-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

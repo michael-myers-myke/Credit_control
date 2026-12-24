@@ -1,0 +1,44 @@
+# Revisar el presupuesto en Render antes de aplicar este Blueprint.
+databases:
+  - name: credit-control-db
+    databaseName: credit_control
+    user: credit_control
+    region: virginia
+    plan: basic-256mb
+    diskSizeGB: 1
+    postgresMajorVersion: "17"
+    ipAllowList: []
+
+services:
+  - type: web
+    runtime: node
+    name: credit-control-api
+    branch: develop
+    autoDeployTrigger: "off"
+    region: virginia
+    plan: starter
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    preDeployCommand: node scripts/inicializarProduccion.js
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: OPERACIONES_PRODUCCION
+        value: "true"
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DB_HOST
+        fromDatabase: { name: credit-control-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: credit-control-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: credit-control-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: credit-control-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: credit-control-db, property: password }

@@ -50,3 +50,10 @@ createRoot(document.getElementById('root')).render(
   </StrictMode>
 
 )
+
+// La instalación es opcional. Las operaciones siempre requieren red.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {
+    console.warn('No se pudo habilitar la instalación de Credit Control.')
+  })
+}

@@ -35,3 +35,11 @@ El resultado esperado es 13 tablas. La restauración se ejecuta en una transacci
 2. Prueba una copia de seguridad y su restauración en otra base.
 3. Con datos ficticios comprueba los permisos de administrador y cobrador, crédito, abono, reintento sin duplicar, gasto y cierre. Concilia Caja con Dashboard.
 4. Conserva la versión anterior y una copia previa a cada cambio de esquema. Si falla la conciliación, detén las escrituras y revisa los movimientos antes de restaurar datos.
+
+## Render y Cloudflare Pages
+
+1. Reserva el nombre del proyecto de Pages y confirma el origen HTTPS definitivo. Para la compilación inicial sin API, espera a tener la dirección de Render antes de iniciar sesión.
+2. En Render revisa el Blueprint `render.yaml` de la rama `develop`, la región y el importe total antes de aprobar. FRONTEND_ORIGIN debe coincidir exactamente con el origen de Pages. El plan usa PostgreSQL privado y un servicio de pago. Los despliegues automáticos de la API quedan desactivados.
+3. El paso previo al despliegue ejecuta `backend/scripts/inicializarProduccion.js`. Aplica el esquema solo si no hay tablas públicas. En despliegues posteriores compara los nombres de las tablas, sin migrar columnas ni sustituir respaldos. No ejecutes además la restauración manual.
+4. En Pages usa la raíz `frontend`, rama `develop`, compilación `npm run build`, salida `dist` y Node 24. Define las dos variables VITE de producción indicadas arriba solo para producción. Usa la URL pública HTTPS de la API con /api al final. Desactiva publicaciones automáticas si quieres revisar cada versión antes de publicarla.
+5. Verifica que /login se abre al recargar y que /manifest.webmanifest devuelve JSON. En Android instala desde Chrome y en iPhone usa Compartir y Añadir a pantalla de inicio en Safari. El servicio de instalación no guarda solicitudes financieras. Comprueba el acceso del administrador inicial antes de invitar a otros usuarios.
