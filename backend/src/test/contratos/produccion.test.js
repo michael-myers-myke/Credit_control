@@ -38,6 +38,8 @@ test('API en producción limita el origen y exige autenticación sin consultar d
     const anterior = process.env;
     process.env = { ...env };
     t.after(() => { process.env = anterior; });
+    // Al importar el pool, evita que dotenv mezcle el .env local con este entorno simulado.
+    t.mock.method(require('dotenv'), 'config', () => ({ parsed: {} }));
     const app = require('../../app');
     const server = app.listen(0, '127.0.0.1');
     await require('node:events').once(server, 'listening');
