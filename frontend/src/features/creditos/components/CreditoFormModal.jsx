@@ -826,6 +826,13 @@ export const CreditoFormModal = ({
 
         } catch (error) {
 
+            if (error?.response?.status === 409 &&
+                error.response.data?.codigo === 'SALDO_CREDITO_INSUFICIENTE') {
+                setResultadoVerificacion({
+                    tipo: 'ausente',
+                    mensaje: 'El crédito fue rechazado por saldo insuficiente. Al descartar se verificará de nuevo antes de liberar el formulario.'
+                })
+            }
             if (!error?.isAxiosError) {
 
                 setErrorOperacion(
@@ -852,7 +859,7 @@ export const CreditoFormModal = ({
 
 
 
-    const handleVerificarOperacion = async () => {
+    const handleVerificarOperacion = async (descartar = false) => {
 
         if (!registroQAActivo) return
 
@@ -924,6 +931,23 @@ export const CreditoFormModal = ({
 
                     validarOperacionActual(operacion)
 
+
+                    if (resultado.estado === 'no_registrada') {
+                        if (descartar === true) {
+                            eliminarOperacionPendiente({
+                                usuarioId,
+                                idempotencyKey: operacion.idempotencyKey
+                            })
+                            toast.success('Intento descartado. Ya puedes crear otro crédito.')
+                            onClose?.()
+                        } else {
+                            setResultadoVerificacion({
+                                tipo: 'ausente',
+                                mensaje: 'El servidor no encontró el crédito. Puedes descartar el intento o reintentar el registro.'
+                            })
+                        }
+                        return
+                    }
 
                     if (
                         resultado.estado === 'no_verificable'
@@ -2017,7 +2041,7 @@ export const CreditoFormModal = ({
 
                                     variant="secondary"
 
-                                    onClick={handleVerificarOperacion}
+                                    onClick={() => handleVerificarOperacion()}
 
                                     loading={isVerificando}
 
@@ -2045,6 +2069,13 @@ export const CreditoFormModal = ({
 
 
 
+                            {operacionSinResolver && resultadoVerificacion?.tipo === 'ausente' && (
+                                <Button type="button" variant="secondary" disabled={isBusy}
+                                    onClick={() => handleVerificarOperacion(true)}>
+                                    Descartar intento
+                                </Button>
+                            )}
+
                             {operacionSinResolver && !isBusy && (
 
                                 <Button
@@ -2057,7 +2088,7 @@ export const CreditoFormModal = ({
 
                                 >
 
-                                    Resolver más tarde
+                                    Cerrar y conservar
 
                                 </Button>
 

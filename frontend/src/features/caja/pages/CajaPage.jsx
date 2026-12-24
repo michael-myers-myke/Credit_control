@@ -300,7 +300,7 @@ const CajaContent = ({
 
         fecha,
 
-        alcance: 'dia',
+        alcance: esFechaActual ? 'dia' : 'desde',
 
         enabled: filtrosValidos
 
@@ -317,8 +317,6 @@ const CajaContent = ({
         esAdmin &&
 
         filtrosValidos &&
-
-        esFechaActual &&
 
         consultaCaja.isSuccess &&
 
@@ -412,11 +410,11 @@ const CajaContent = ({
         }
 
 
-        if (fecha !== obtenerFechaColombia()) {
+        if (hoy !== obtenerFechaColombia()) {
 
             toast.error(
 
-                'Selecciona la fecha actual para registrar movimientos.'
+                'Cambió la jornada. Actualiza la caja.'
 
             )
 
@@ -522,7 +520,7 @@ const CajaContent = ({
 
                 fecha,
 
-                alcance: 'dia'
+                alcance: esFechaActual ? 'dia' : 'desde'
 
             })
 
@@ -555,7 +553,7 @@ const CajaContent = ({
 
                 cajaActualizada.fecha !== fecha ||
 
-                fecha !== obtenerFechaColombia() ||
+                hoy !== obtenerFechaColombia() ||
 
                 aCentavosCaja(
                     cajaActualizada.caja_final
@@ -582,6 +580,7 @@ const CajaContent = ({
 
                 fecha,
 
+                historico: !esFechaActual,
                 ruta: cajaActualizada.ruta,
 
                 saldo: cajaActualizada.caja_final
@@ -827,9 +826,9 @@ const CajaContent = ({
                     text-sm text-muted
                 ">
 
-                                Estás consultando una fecha anterior.
-                                Para registrar movimientos, selecciona
-                                la fecha de hoy.
+                                {esAdmin
+                                    ? 'Solo registra una base o un aporte real de esa fecha que aún no figure en Caja. Modificará los saldos posteriores.'
+                                    : 'Estás consultando una fecha anterior.'}
 
                             </p>
 
@@ -1059,6 +1058,7 @@ const CajaContent = ({
                     }
 
                     fecha={movimientoModal.fecha}
+                    historico={movimientoModal.historico}
 
                     usuarioId={usuario.id}
 
@@ -1067,8 +1067,6 @@ const CajaContent = ({
                     registroHabilitado={Boolean(
 
                         filtrosValidos &&
-
-                        esFechaActual &&
 
                         consultaCaja.isSuccess &&
 

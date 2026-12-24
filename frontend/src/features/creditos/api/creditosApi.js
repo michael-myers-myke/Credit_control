@@ -293,6 +293,7 @@ export const verificarOperacionCredito = async ({
 
     if (
         resultado?.estado !== 'registrada' &&
+        resultado?.estado !== 'no_registrada' &&
         resultado?.estado !== 'no_verificable'
     ) {
 

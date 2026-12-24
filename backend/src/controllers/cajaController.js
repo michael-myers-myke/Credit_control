@@ -65,6 +65,7 @@ const crearMovimientoController = async (req, res) => {
             tipo,
             monto,
             descripcion,
+            fechaHistorica: req.body.fecha_historica,
             revision: req.body.revision
         });
 

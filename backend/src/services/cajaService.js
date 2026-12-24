@@ -26,6 +26,9 @@ const {
 } = require('../utils/saldoCaja');
 
 
+const { esFechaValida } = require('../utils/fechas');
+const { existenCierresDesdeFecha } = require('../models/cierresModel');
+
 const TIPOS_MOVIMIENTO = [
     'base_inicial',
     'aporte',
@@ -39,6 +42,7 @@ const registrarMovimiento = async ({
     tipo,
     monto,
     descripcion,
+    fechaHistorica,
     revision
 }) => {
 
@@ -78,13 +82,24 @@ const registrarMovimiento = async ({
     return ejecutarTransaccion(async (client) => {
 
         // Bloquear usuario y ruta
-        const { usuario, ruta, fecha } =
+        const { usuario, ruta, fecha: hoy } =
             await bloquearContextoFinanciero({
                 usuarioId,
                 rutaId,
                 rolesPermitidos: ['admin'],
                 client
             });
+
+        const fecha = fechaHistorica === undefined ? hoy : fechaHistorica;
+        if (fechaHistorica !== undefined) {
+            if (!esFechaValida(fecha) || fecha >= hoy || tipo === 'retiro' ||
+                revision?.fecha !== fecha || !descripcionNormalizada) {
+                throw new ErrorNegocio('Revisa la fecha, el motivo y el saldo del ingreso histórico', 400);
+            }
+            if (await existenCierresDesdeFecha(ruta.id, fecha, client)) {
+                throw new ErrorNegocio('El ingreso afecta cierres contables vigentes', 409);
+            }
+        }
 
         // RF-01: Base inicial única
         if (tipo === 'base_inicial') {

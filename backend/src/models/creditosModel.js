@@ -405,8 +405,9 @@ const crearCredito = async (datos) => {
 
         if (montoCentavos > saldoMinimoCentavos) {
             throw new ErrorNegocio(
-                'Saldo insuficiente para realizar el desembolso en las fechas afectadas',
-                409
+                'Saldo insuficiente para realizar el desembolso en las fechas afectadas. Revisa en Caja los fondos de la ruta desde el desembolso.',
+                409,
+                'SALDO_CREDITO_INSUFICIENTE'
             );
         }
 
@@ -540,50 +541,26 @@ const verificarOperacionCredito = async ({
         idempotencyKey
     );
 
-    const result = await pool.query(
+    // Serializar la consulta con el registro del mismo usuario.
+    return ejecutarTransaccion(async client => {
+        const usuario = await validarUsuarioParaCredito(usuarioId, client);
+        const credito = await obtenerCreditoPorIdempotencia(usuarioId, clave, client);
+        if (!credito) return { estado: 'no_registrada' };
 
-        `SELECT
-            cr.id,
-            cr.cliente_id,
-            cr.monto::text AS monto,
-            cr.tasa_interes::text AS tasa_interes,
-            cr.num_cuotas,
-            cr.periodicidad,
-            TO_CHAR(
-                cr.fecha_desembolso,
-                'YYYY-MM-DD'
-            ) AS fecha_desembolso
+        if (usuario.rol !== 'admin') {
+            const acceso = await client.query(
+                'SELECT 1 FROM rutas WHERE id = $1 AND cobrador_id = $2',
+                [credito.ruta_id, usuarioId]
+            );
+            if (!acceso.rowCount) return { estado: 'no_verificable' };
+        }
 
-        FROM creditos cr
-
-        JOIN rutas r
-            ON r.id = cr.ruta_id
-
-        JOIN usuarios u
-            ON u.id = cr.usuario_id
-
-        WHERE cr.usuario_id = $1
-
-          AND cr.idempotency_key = $2
-
-          AND u.activo = TRUE
-
-          AND (
-              u.rol = 'admin'
-              OR (
-                  u.rol = 'cobrador'
-                  AND r.cobrador_id = u.id
-              )
-          )`,
-
-        [
-            usuarioId,
-            clave
-        ]
-
-    );
-
-    return result.rows[0] ?? null;
+        const { id, cliente_id, monto, tasa_interes, num_cuotas, periodicidad, fecha_desembolso } = credito;
+        return {
+            estado: 'registrada',
+            credito: { id, cliente_id, monto, tasa_interes, num_cuotas, periodicidad, fecha_desembolso }
+        };
+    });
 
 };
 

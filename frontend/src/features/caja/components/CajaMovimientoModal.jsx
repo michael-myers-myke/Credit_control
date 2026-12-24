@@ -63,6 +63,7 @@ export const CajaMovimientoModal = ({
     saldo,
 
     fecha,
+    historico = false,
 
     usuarioId,
 
@@ -164,7 +165,12 @@ export const CajaMovimientoModal = ({
 
         setErrorGeneral('')
 
-        if (fecha !== obtenerFechaColombia()) {
+        if (historico && (datos.tipo === 'retiro' || !datos.descripcion?.trim())) {
+            setErrorGeneral('Para un ingreso histórico indica el motivo. No se permiten retiros.')
+            return
+        }
+
+        if (!historico && fecha !== obtenerFechaColombia()) {
 
             setErrorGeneral(
                 'Solo puedes registrar movimientos en la fecha actual.'
@@ -283,7 +289,7 @@ export const CajaMovimientoModal = ({
         }
 
 
-        if (fecha !== obtenerFechaColombia()) {
+        if (!historico && fecha !== obtenerFechaColombia()) {
 
             setErrorGeneral(
                 'La fecha ha cambiado. Cierra el formulario y consulta la caja de hoy.'
@@ -318,6 +324,7 @@ export const CajaMovimientoModal = ({
             await mutation.mutateAsync({
 
                 datos: confirmacion.datos,
+                fechaHistorica: historico ? fecha : undefined,
                 revision: { fecha, caja_final: confirmacion.saldoActual },
 
                 usuarioId,
@@ -419,6 +426,13 @@ export const CajaMovimientoModal = ({
 
             <div className="space-y-5">
 
+
+                {historico && (
+                    <p className="text-sm font-medium">
+                        Ingreso del {fecha}. Indica el motivo y comprueba que estos fondos
+                        no estén incluidos en otro movimiento o en la base de apertura.
+                    </p>
+                )}
 
                 {/* Información de la ruta */}
 
@@ -579,7 +593,7 @@ export const CajaMovimientoModal = ({
 
                                 </option>
 
-                                {TIPOS_MOVIMIENTO_MANUAL.map(
+                                {TIPOS_MOVIMIENTO_MANUAL.filter(opcion => !historico || opcion.value !== 'retiro').map(
                                     opcion => (
 
                                         <option

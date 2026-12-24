@@ -342,6 +342,7 @@ const crearCreditoController = async (req, res) => {
         // Errores de negocio
         if (error instanceof ErrorNegocio) {
             return res.status(error.status).json({
+                ...(error.codigo && { codigo: error.codigo }),
                 message: error.message
             });
         }
@@ -443,37 +444,11 @@ const verificarOperacionCreditoController = async (
 
 
         // Consultar utilizando el usuario autenticado
-        const credito =
-            await verificarOperacionCredito({
-
-                usuarioId: req.user.id,
-
-                idempotencyKey
-
-            });
-
-
-        // No revelar operaciones fuera del alcance
-        if (!credito) {
-
-            return res.status(200).json({
-
-                estado: 'no_verificable'
-
-            });
-
-        }
-
-
-        // Confirmar existencia del registro
-        return res.status(200).json({
-
-            estado: 'registrada',
-
-            credito
-
+        const resultado = await verificarOperacionCredito({
+            usuarioId: req.user.id,
+            idempotencyKey
         });
-
+        return res.status(200).json(resultado);
 
     } catch (error) {
 
