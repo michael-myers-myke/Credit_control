@@ -3,7 +3,7 @@ import { UserCheck, UserX } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { ConfirmModal } from '../../../components/ui'
-import { useCambiarEstadoUsuario } from '../hooks/useCambiarEstadoUsuario'
+import { useCambiarEstadoUsuario } from '../hooks/useCambiarEstadousuario'
 
 export const UsuarioEstadoModal = ({
     isOpen,

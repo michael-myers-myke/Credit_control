@@ -46,6 +46,15 @@ export const usePagos = ({ enabled = true } = {}) => {
 }
 
 
+// La medianoche de Bogotá corresponde a las 05:00 UTC.
+const hastaMedianocheColombia = () => {
+    const ahora = Date.now()
+    const corte = new Date(ahora)
+    corte.setUTCHours(5, 0, 0, 0)
+    if (corte.getTime() <= ahora) corte.setUTCDate(corte.getUTCDate() + 1)
+    return corte.getTime() - ahora + 1000
+}
+
 // Cuotas pendientes
 export const useCuotasPendientes = ({
     enabled = true
@@ -56,6 +65,7 @@ export const useCuotasPendientes = ({
         queryKey: PAGOS_QUERY_KEYS.pendientes,
 
         queryFn: obtenerCuotasPendientes,
+        refetchInterval: hastaMedianocheColombia,
 
         enabled
 
@@ -74,6 +84,7 @@ export const useResumenPagos = ({
         queryKey: PAGOS_QUERY_KEYS.resumen,
 
         queryFn: obtenerResumenPagos,
+        refetchInterval: hastaMedianocheColombia,
 
         enabled
 

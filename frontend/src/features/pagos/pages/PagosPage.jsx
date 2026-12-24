@@ -515,6 +515,10 @@ const PagosPageContent = ({ usuario }) => {
 
 
     // Paginación
+    const cuotasHoy = activeTab === 'pendientes'
+        ? filters.filteredRegistros.filter(cuota => cuota.vence_hoy).length
+        : 0
+
     const {
 
         currentPage,
@@ -526,7 +530,7 @@ const PagosPageContent = ({ usuario }) => {
 
     } = usePagination(
         filters.filteredRegistros,
-        10
+        Math.max(10, cuotasHoy)
     )
 
 

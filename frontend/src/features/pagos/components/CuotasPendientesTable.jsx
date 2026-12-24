@@ -92,6 +92,9 @@ export const CuotasPendientesTable = ({
 
                 <span className="whitespace-nowrap">
                     {formatFecha(cuota.fecha_vencimiento)}
+                    {cuota.vence_hoy && (
+                        <span className="ml-2 font-semibold text-primary">Hoy</span>
+                    )}
                 </span>
 
             )

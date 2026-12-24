@@ -312,9 +312,10 @@ const listarCuotasPendientes = async (
             total_pagado::numeric::text AS total_pagado,
             saldo_pendiente::text AS saldo_pendiente,
             estado,
-            estado_consulta
+            estado_consulta,
+            fecha_vencimiento = $2::date AS vence_hoy
          FROM pendientes
-         ORDER BY fecha_vencimiento ASC, cuota_id ASC`,
+         ORDER BY vence_hoy DESC NULLS LAST, pendientes.fecha_vencimiento ASC, cuota_id ASC`,
         [cobradorId, fechaOperacion]
     );
 
