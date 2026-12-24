@@ -31,6 +31,9 @@ export const CuotasPendientesTable = ({
 
                     <p className="font-medium text-text">
                         {cuota.cliente}
+                        {cuota.vence_hoy && (
+                            <span className="ml-2 rounded-full bg-success/10 px-2 py-1 text-xs font-semibold text-green-800">Hoy</span>
+                        )}
                     </p>
 
                     <p className="text-xs text-muted">
@@ -92,9 +95,6 @@ export const CuotasPendientesTable = ({
 
                 <span className="whitespace-nowrap">
                     {formatFecha(cuota.fecha_vencimiento)}
-                    {cuota.vence_hoy && (
-                        <span className="ml-2 font-semibold text-primary">Hoy</span>
-                    )}
                 </span>
 
             )

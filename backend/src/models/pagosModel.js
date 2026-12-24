@@ -357,16 +357,17 @@ const obtenerResumenPagos = async (
          SELECT
             recaudo.recaudado_hoy,
             recaudo.pagos_hoy,
-            (
-                SELECT COUNT(*)::int
-                FROM pendientes
-            ) AS cuotas_pendientes,
-            (
-                SELECT COUNT(*)::int
-                FROM pendientes
-                WHERE estado_consulta = 'mora'
-            ) AS cuotas_en_mora
-         FROM recaudo`,
+            totales.*
+         FROM recaudo
+         CROSS JOIN (
+            SELECT COUNT(*)::int AS cuotas_pendientes,
+                COUNT(*) FILTER (WHERE estado_consulta = 'mora')::int AS cuotas_en_mora,
+                COUNT(*) FILTER (WHERE fecha_vencimiento = $2::date)::int AS cuotas_hoy,
+                COALESCE(SUM(saldo_pendiente) FILTER (
+                    WHERE fecha_vencimiento = $2::date
+                ), 0)::text AS por_cobrar_hoy
+            FROM pendientes
+         ) AS totales`,
         [cobradorId, fechaOperacion]
     );
 

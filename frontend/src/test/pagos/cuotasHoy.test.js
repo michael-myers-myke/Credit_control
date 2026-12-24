@@ -1,3 +1,6 @@
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import { usePagosFilters } from '../../features/pagos/hooks/usePagosFilters'
 import { createElement } from 'react'
 import { expect, test } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -18,4 +21,33 @@ test('la tabla marca solo las 15 cuotas que vencen hoy', () => {
     filas.forEach((fila, i) => {
         expect(fila.textContent.includes('Hoy')).toBe(i < 15)
     })
+})
+
+test('los filtros distinguen hoy, mora y próximas sin perder la búsqueda', () => {
+    const cuotas = [
+        { cliente: 'Ana', vence_hoy: true, estado_consulta: 'pendiente' },
+        { cliente: 'Juan', vence_hoy: false, estado_consulta: 'mora' },
+        { cliente: 'Sara', vence_hoy: false, estado_consulta: 'pendiente' }
+    ]
+    let filtros
+    function Prueba() {
+        filtros = usePagosFilters(cuotas)
+        return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+        flushSync(() => root.render(createElement(Prueba)))
+        for (const [i, estado] of ['hoy', 'mora', 'proximas'].entries()) {
+            flushSync(() => filtros.setStatus(estado))
+            expect(filtros.filteredRegistros).toEqual([cuotas[i]])
+        }
+        flushSync(() => filtros.setSearch('Ana'))
+        expect(filtros.filteredRegistros).toEqual([])
+        flushSync(() => filtros.setStatus('hoy'))
+        expect(filtros.filteredRegistros).toEqual([cuotas[0]])
+        flushSync(filtros.clearFilters)
+        expect(filtros.filteredRegistros).toEqual(cuotas)
+    } finally {
+        root.unmount()
+    }
 })

@@ -1,4 +1,6 @@
 import {
+    CalendarDays,
+    Banknote,
     Wallet,
     Receipt,
     Clock,
@@ -30,6 +32,18 @@ export const PagosStats = ({
         },
 
         {
+            title: 'Cuotas de hoy',
+            value: resumen?.cuotas_hoy ?? '—',
+            icon: CalendarDays,
+            color: 'text-success bg-success/10'
+        },
+        {
+            title: 'Por cobrar hoy',
+            value: formatMonto(resumen?.por_cobrar_hoy),
+            icon: Banknote,
+            color: 'text-primary bg-primary/10'
+        },
+        {
             title: 'Cuotas pendientes',
             value: resumen?.cuotas_pendientes ?? '—',
             icon: Clock,
@@ -52,7 +66,7 @@ export const PagosStats = ({
             aria-label="Indicadores de pagos"
             aria-busy={isLoading}
             className="
-                grid grid-cols-2 xl:grid-cols-4
+                grid grid-cols-2 md:grid-cols-3 min-[1700px]:grid-cols-6
                 gap-3 sm:gap-4
             "
         >
@@ -105,7 +119,7 @@ export const PagosStats = ({
                                         font-semibold
                                         tracking-tight
                                         tabular-nums
-                                        break-words
+                                        [overflow-wrap:anywhere]
                                         text-text
                                     ">
                                         {stat.value}
@@ -119,7 +133,7 @@ export const PagosStats = ({
                                 size-9 sm:size-10
                                 rounded-control
                                 shrink-0
-                                flex items-center
+                                hidden md:flex items-center
                                 justify-center
                                 ${stat.color}
                             `}>

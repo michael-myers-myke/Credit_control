@@ -129,6 +129,9 @@ export const usePagosFilters = (
             const matchesStatus =
                 activeTab !== 'pendientes' ||
                 status === 'all' ||
+                (status === 'hoy' && registro.vence_hoy === true) ||
+                (status === 'proximas' && registro.vence_hoy === false &&
+                    obtenerEstadoCuota(registro) === 'pendiente') ||
                 obtenerEstadoCuota(registro) === status
 
 

@@ -35,6 +35,28 @@ export const PagosFilters = ({
             items-end gap-3 p-4
         ">
 
+            {activeTab === 'pendientes' && (
+                <div role="group" aria-label="Vencimiento de cuotas"
+                    className="col-span-full flex flex-wrap gap-2">
+                    {[
+                        ['all', 'Todas'], ['hoy', 'Hoy'],
+                        ['mora', 'En mora'], ['proximas', 'Próximas']
+                    ].map(([value, label]) => (
+                        <button key={value} type="button"
+                            aria-pressed={filters.status === value && !filters.date}
+                            onClick={() => {
+                                filters.setDate('')
+                                change(filters.setStatus, value)
+                            }}
+                            className="rounded-full border border-border px-3 py-2 text-sm
+                                font-medium text-muted hover:border-primary
+                                aria-pressed:bg-primary aria-pressed:text-white">
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            )}
+
             <div>
 
                 <label
@@ -122,16 +144,19 @@ export const PagosFilters = ({
                         id="pagos-status"
                         value={filters.status}
                         className={controlClass}
-                        onChange={event => change(
-                            filters.setStatus,
-                            event.target.value
-                        )}
+                        onChange={event => {
+                            const value = event.target.value
+                            if (['hoy', 'proximas'].includes(value)) filters.setDate('')
+                            change(filters.setStatus, value)
+                        }}
                     >
 
                         <option value="all">
                             Todos los estados
                         </option>
 
+                        <option value="hoy">Vencen hoy</option>
+                        <option value="proximas">Próximas</option>
                         <option value="pendiente">
                             Pendiente
                         </option>
@@ -207,10 +232,10 @@ export const PagosFilters = ({
                     type="date"
                     value={filters.date}
                     className={controlClass}
-                    onChange={event => change(
-                        filters.setDate,
-                        event.target.value
-                    )}
+                    onChange={event => {
+                        if (['hoy', 'proximas'].includes(filters.status)) filters.setStatus('all')
+                        change(filters.setDate, event.target.value)
+                    }}
                 />
 
             </div>
