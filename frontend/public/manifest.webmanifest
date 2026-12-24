@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Credit Control",
-  "short_name": "Credit Control",
+  "name": "Ajustes cd",
+  "short_name": "Ajustes cd",
   "lang": "es-CO",
   "start_url": "/",
   "scope": "/",
@@ -9,8 +9,8 @@
   "background_color": "#f8fafc",
   "theme_color": "#172554",
   "icons": [
-    { "src": "/icons/credit-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/credit-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/credit-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/icons/credit-192.png?v=2", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/credit-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/credit-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

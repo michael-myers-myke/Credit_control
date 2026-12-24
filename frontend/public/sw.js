@@ -5,7 +5,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url)
   if (url.origin !== self.location.origin || /^\/api(\/|$)/.test(url.pathname)) return
   event.respondWith(fetch(request, { cache: 'no-store' }).catch(() =>
-    new Response('Sin conexión. Comprueba tu red y vuelve a cargar Credit Control.', {
+    new Response('Sin conexión. Comprueba tu red y vuelve a cargar Ajustes cd.', {
       status: 503,
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
     })
