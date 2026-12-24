@@ -1210,7 +1210,10 @@ export const PagoFormModal = ({
                                 text-sm
                             ">
 
-                                <span>Saldo después del pago</span>
+                                <span>
+                                    {saldoResultante === '0.00' ? 'Pago completo de la cuota' : 'Abono parcial'}
+                                    <span className="block text-xs text-muted">Saldo después del pago</span>
+                                </span>
 
                                 <strong>
                                     {formatMonto(saldoResultante)}
@@ -1245,7 +1248,7 @@ export const PagoFormModal = ({
 
                     <Button
                         variant="secondary"
-                        disabled={!puedeRegistrarPagoNuevo}
+                        disabled={procesando}
                         onClick={handleClose}
                     >
 
@@ -1272,7 +1275,7 @@ export const PagoFormModal = ({
 
                                 <Button
                                     variant="secondary"
-                                    disabled={!puedeRegistrarPagoNuevo}
+                                    disabled={procesando || !sesionValida || !import.meta.env.DEV}
                                     onClick={() =>
                                         ejecutarOperacion('verificar')
                                     }
@@ -1293,6 +1296,7 @@ export const PagoFormModal = ({
                                         <Button
                                             disabled={
                                                 procesando ||
+                                                !sesionValida ||
                                                 !PAGOS_REGISTRO_QA_MODE
                                             }
                                             onClick={() =>

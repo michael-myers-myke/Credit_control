@@ -549,3 +549,58 @@ test('Caja concilia correctamente todos los métodos de pago', async () => {
     );
 
 });
+
+test('Abono, último centavo y reintento concilian cuota, crédito y caja', async () => {
+    const escenario = await crearEscenarioFinanciero();
+    const enviar = (monto, saldo, clave = randomUUID()) => registrarPago(
+        escenario.cobrador,
+        crearDatosPago(escenario, { monto, saldo_esperado: saldo }),
+        clave
+    );
+
+    const abono = await enviar('99999.99', '100000.00');
+    assert.equal(abono.status, 201);
+    assert.equal(abono.body.cuota.saldo, '0.01');
+    assert.equal(abono.body.cuota.estado, 'pendiente');
+    assert.equal(abono.body.credito.estado, 'activo');
+    verificarTotalesCaja(await consultarCajaQA(escenario), 99999.99);
+
+    const exceso = await enviar('0.02', '0.01');
+    assert.equal(exceso.status, 400);
+    const antiguo = await enviar('0.02', '100000.00');
+    assert.equal(antiguo.status, 409);
+    assert.equal(antiguo.body.codigo, 'SALDO_DESACTUALIZADO');
+    verificarTotalesCaja(await consultarCajaQA(escenario), 99999.99);
+
+    const clave = randomUUID();
+    const final = await enviar('0.01', '0.01', clave);
+    assert.equal(final.status, 201);
+    assert.equal(final.body.cuota.saldo, '0.00');
+    assert.equal(final.body.cuota.estado, 'pagada');
+    assert.equal(final.body.credito.estado, 'pagado');
+
+    const repetido = await enviar('0.01', '0.01', clave);
+    assert.equal(repetido.status, 200);
+    assert.equal(repetido.body.pago.id, final.body.pago.id);
+    assert.equal((await enviar('0.01', '0.01')).status, 409);
+    const estado = await consultarEstadoCuota(escenario.cuotaId);
+    assert.equal(estado.cantidad_pagos, 2);
+    assert.equal(estado.saldo_pendiente, '0.00');
+    verificarTotalesCaja(await consultarCajaQA(escenario), 100000);
+});
+
+test('Pagar una cuota completa no liquida el crédito si queda otra pendiente', async () => {
+    const escenario = await crearEscenarioFinanciero({ dosCuotas: true });
+    const datos = crearDatosPago(escenario, { monto: '50000.00', saldo_esperado: '50000.00' });
+    const primero = await registrarPago(escenario.cobrador, datos, randomUUID());
+    assert.equal(primero.status, 201);
+    assert.equal(primero.body.cuota.estado, 'pagada');
+    assert.equal(primero.body.credito.estado, 'activo');
+    verificarTotalesCaja(await consultarCajaQA(escenario), 50000);
+
+    const segundo = await registrarPago(escenario.cobrador,
+        { ...datos, cuota_id: escenario.segundaCuotaId }, randomUUID());
+    assert.equal(segundo.status, 201);
+    assert.equal(segundo.body.credito.estado, 'pagado');
+    verificarTotalesCaja(await consultarCajaQA(escenario), 100000);
+});

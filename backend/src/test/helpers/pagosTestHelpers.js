@@ -250,7 +250,7 @@ const crearUsuario = async (
 // CREAR ESCENARIO INDEPENDIENTE
 // ========================================
 
-const crearEscenario = async () => {
+const crearEscenario = async ({ dosCuotas = false } = {}) => {
 
     const client = await pool.connect();
 
@@ -359,6 +359,7 @@ const crearEscenario = async () => {
         ).rows[0];
 
 
+        const cantidad = dosCuotas ? 2 : 1;
         const credito = (
 
             await client.query(`
@@ -381,8 +382,8 @@ const crearEscenario = async () => {
                     $3,
                     100000,
                     0,
-                    1,
-                    'diaria',
+                    $4,
+                    'semanal',
                     (NOW() AT TIME ZONE 'America/Bogota')::date,
                     'activo'
                 )
@@ -395,43 +396,21 @@ const crearEscenario = async () => {
 
                 administrador.id,
 
-                ruta.id
+                ruta.id,
+                cantidad
 
             ])
 
         ).rows[0];
 
 
-        const cuota = (
-
-            await client.query(`
-
-                INSERT INTO cuotas (
-                    credito_id,
-                    numero_cuota,
-                    fecha_vencimiento,
-                    valor,
-                    estado
-                )
-
-                VALUES (
-                    $1,
-                    1,
-                    (NOW() AT TIME ZONE 'America/Bogota')::date + 1,
-                    100000,
-                    'pendiente'
-                )
-
-                RETURNING id
-
-            `, [
-
-                credito.id
-
-            ])
-
-        ).rows[0];
-
+        const { rows } = await client.query(`
+            INSERT INTO cuotas (credito_id, numero_cuota, fecha_vencimiento, valor, estado)
+            SELECT $1, n, (NOW() AT TIME ZONE 'America/Bogota')::date + 7 * n,
+                   $3, 'pendiente'
+            FROM generate_series(1, $2::int) AS n
+            RETURNING id, numero_cuota
+        `, [credito.id, cantidad, 100000 / cantidad]);
 
         await client.query('COMMIT');
 
@@ -454,7 +433,8 @@ const crearEscenario = async () => {
 
             creditoId: credito.id,
 
-            cuotaId: cuota.id
+            cuotaId: rows.find(q => q.numero_cuota === 1).id,
+            segundaCuotaId: rows.find(q => q.numero_cuota === 2)?.id
 
         };
 
@@ -849,11 +829,11 @@ const obtenerFechaColombia = async () => {
 };
 
 
-const crearEscenarioFinanciero = async () => {
+const crearEscenarioFinanciero = async (opciones) => {
 
     const fecha = await obtenerFechaColombia();
 
-    const escenario = await crearEscenario();
+    const escenario = await crearEscenario(opciones);
 
     await pool.query(`
 
