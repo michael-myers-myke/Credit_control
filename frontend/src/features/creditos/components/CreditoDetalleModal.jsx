@@ -1,3 +1,4 @@
+import { PRODUCCION_ACTIVA } from '../../../config/operaciones'
 
 import {
     UserRound,
@@ -870,8 +871,7 @@ export const CreditoDetalleModal = ({
 
     // Protección temporal de integración QA
     const anulacionQAActiva =
-        import.meta.env.DEV &&
-        import.meta.env.VITE_CREDITOS_ANULACION_QA === 'true'
+        PRODUCCION_ACTIVA || (import.meta.env.DEV && import.meta.env.VITE_CREDITOS_ANULACION_QA === 'true')
 
 
     // Disponibilidad visual de la acción

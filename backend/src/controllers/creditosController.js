@@ -1,3 +1,4 @@
+const { enProduccion } = require('../produccion');
 
 const {
     crearCredito,
@@ -80,7 +81,7 @@ const vistaPreviaCreditoController = async (req, res) => {
     try {
 
         // Restringir esta etapa al entorno de desarrollo
-        if (process.env.NODE_ENV !== 'development') {
+        if (process.env.NODE_ENV !== 'development' && !enProduccion()) {
             return res.status(403).json({
                 message: 'Vista previa QA no disponible'
             });
@@ -422,7 +423,7 @@ const verificarOperacionCreditoController = async (
     try {
 
         // Restringir al entorno de desarrollo
-        if (process.env.NODE_ENV !== 'development') {
+        if (process.env.NODE_ENV !== 'development' && !enProduccion()) {
 
             return res.status(403).json({
 

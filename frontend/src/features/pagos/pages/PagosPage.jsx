@@ -1,3 +1,4 @@
+import { RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 import {
     useState,
     useEffect,
@@ -157,7 +158,7 @@ const PagosPageContent = ({ usuario }) => {
     useEffect(() => {
 
         if (
-            !import.meta.env.DEV ||
+            !RECUPERACION_DISPONIBLE ||
             !esIdValido(usuario?.id)
         ) return
 
@@ -440,7 +441,7 @@ const PagosPageContent = ({ usuario }) => {
         if (
             consultandoCuotaRef.current ||
             !canManage ||
-            !import.meta.env.DEV ||
+            !RECUPERACION_DISPONIBLE ||
             cuotaSeleccionada ||
             operacionRecuperada
         ) return
@@ -610,7 +611,7 @@ const PagosPageContent = ({ usuario }) => {
             />
 
 
-            {import.meta.env.DEV && (
+            {RECUPERACION_DISPONIBLE && (
                 estadoOperacion.pendiente ||
                 estadoOperacion.error
             ) && (

@@ -1,3 +1,4 @@
+import { RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 
 import {
     CREDITOS_REGISTRO_QA_MODE,
@@ -202,7 +203,7 @@ const esOperacionValida = (operacion, usuarioId) => {
 // Recuperar una operación pendiente
 export const obtenerOperacionPendiente = usuarioId => {
 
-    if (!import.meta.env.DEV) return null
+    if (!RECUPERACION_DISPONIBLE) return null
 
     const storageKey = obtenerStorageKey(usuarioId)
 
@@ -326,7 +327,7 @@ export const eliminarOperacionPendiente = ({
     idempotencyKey
 }) => {
 
-    if (!import.meta.env.DEV) return false
+    if (!RECUPERACION_DISPONIBLE) return false
 
     const existente =
         obtenerOperacionPendiente(usuarioId)

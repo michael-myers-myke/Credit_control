@@ -1,3 +1,4 @@
+import { RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 
 import { registrarCredito } from './creditosApi'
 
@@ -8,7 +9,7 @@ export const registrarCreditoQA = async ({
     usuarioId
 }) => {
 
-    if (!import.meta.env.DEV) {
+    if (!RECUPERACION_DISPONIBLE) {
 
         throw new Error(
             'Registro QA no disponible.'

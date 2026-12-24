@@ -16,7 +16,13 @@ const dashboardRouter = require('./routes/dashboard.routes');
 
 const app = express();
 
-app.use(cors());
+const { opcionesServidor } = require('./produccion');
+app.disable('x-powered-by');
+app.use(cors(opcionesServidor()));
+app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+});
 app.use(express.json());
 
 

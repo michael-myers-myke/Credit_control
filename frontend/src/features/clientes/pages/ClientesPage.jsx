@@ -1,3 +1,4 @@
+import { RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 
 import { useState, useEffect } from 'react'
 
@@ -152,7 +153,7 @@ const ClientesPageContent = ({ usuario }) => {
         useState(() => {
 
             if (
-                !import.meta.env.DEV ||
+                !RECUPERACION_DISPONIBLE ||
                 !Number.isInteger(usuario?.id)
             ) {
 
@@ -192,7 +193,7 @@ const ClientesPageContent = ({ usuario }) => {
     useEffect(() => {
 
         if (
-            !import.meta.env.DEV ||
+            !RECUPERACION_DISPONIBLE ||
             !Number.isInteger(usuario?.id)
         ) return
 
@@ -488,7 +489,7 @@ const ClientesPageContent = ({ usuario }) => {
 
         // Comprobar almacenamiento antes de abrir
         // una nueva operación.
-        if (import.meta.env.DEV) {
+        if (RECUPERACION_DISPONIBLE) {
 
             const estado =
                 actualizarOperacionPendiente()
@@ -578,7 +579,7 @@ const ClientesPageContent = ({ usuario }) => {
 
         setErrorRecuperacion(null)
 
-        if (import.meta.env.DEV) {
+        if (RECUPERACION_DISPONIBLE) {
 
             actualizarOperacionPendiente()
 
@@ -631,7 +632,7 @@ const ClientesPageContent = ({ usuario }) => {
             {/* Operación de crédito pendiente */}
 
             {canManage &&
-                import.meta.env.DEV &&
+                RECUPERACION_DISPONIBLE &&
                 (
                     estadoOperacion.pendiente ||
                     estadoOperacion.error
@@ -652,7 +653,7 @@ const ClientesPageContent = ({ usuario }) => {
 
                                 {estadoOperacion.error
 
-                                    ? 'Error de almacenamiento QA'
+                                    ? 'Error de almacenamiento'
 
                                     : 'Operación de crédito pendiente'
 

@@ -1,3 +1,4 @@
+import { RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 import { useEffect, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
 import { Button, Modal, Pagination } from '../../../components/ui'
@@ -40,7 +41,7 @@ const GastosContent = ({ usuario, sessionId }) => {
     const [modal, setModal] = useState(null)
 
     useEffect(() => {
-        if (!import.meta.env.DEV || !esIdValido(id)) return
+        if (!RECUPERACION_DISPONIBLE || !esIdValido(id)) return
         const sincronizar = () => setLocal(consultarLocal(id))
         window.addEventListener('storage', sincronizar)
         window.addEventListener(GASTO_STORAGE_EVENT, sincronizar)

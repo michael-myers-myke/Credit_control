@@ -1,3 +1,4 @@
+import { PRODUCCION_ACTIVA, RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 import { capturarSesionSolicitud, validarSesionSolicitud } from '../../../api/axiosClient'
 
 export const CATEGORIAS_GASTOS = Object.freeze([
@@ -5,7 +6,7 @@ export const CATEGORIAS_GASTOS = Object.freeze([
     'Papelería', 'Comunicaciones', 'Administrativos', 'Otros'
 ])
 export const GASTOS_REGISTRO_QA_MODE =
-    import.meta.env.DEV && import.meta.env.VITE_GASTOS_REGISTRO_QA === 'true'
+    PRODUCCION_ACTIVA || (import.meta.env.DEV && import.meta.env.VITE_GASTOS_REGISTRO_QA === 'true')
 export const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 export const esIdValido = id => Number.isInteger(id) && id > 0 && id <= 2147483647
 export const GASTO_STORAGE_EVENT = 'gastos:operacion-pendiente'
@@ -57,7 +58,7 @@ export const obtenerStorageKey = usuarioId => {
     return ['credit-control:qa:gasto-pendiente:v1', encodeURIComponent(entorno), usuarioId].join(':')
 }
 export const leerOperacion = id => {
-    if (!import.meta.env.DEV) return null
+    if (!RECUPERACION_DISPONIBLE) return null
     const raw = localStorage.getItem(obtenerStorageKey(id))
     if (raw === null) return null
     const op = validarOperacion(JSON.parse(raw))
@@ -93,7 +94,7 @@ export const eliminarOperacion = op => {
 }
 // La exclusión entre pestañas es obligatoria: sin Web Locks no se escribe.
 export const conBloqueoOperacion = async (id, callback) => {
-    if (!import.meta.env.DEV || typeof navigator.locks?.request !== 'function') {
+    if (!RECUPERACION_DISPONIBLE || typeof navigator.locks?.request !== 'function') {
         throw new Error('La coordinación de operaciones QA no está disponible.')
     }
     const sesion = capturarSesionSolicitud(id)

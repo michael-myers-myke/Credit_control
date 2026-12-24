@@ -1,3 +1,4 @@
+import { RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 import { useRef, useState } from 'react'
 
 import { useForm, useWatch } from 'react-hook-form'
@@ -196,7 +197,7 @@ export const PagoFormModal = ({
 
             cuota?.ruta_activa === true &&
 
-            import.meta.env.DEV &&
+            RECUPERACION_DISPONIBLE &&
 
             PAGOS_REGISTRO_QA_MODE
 
@@ -219,7 +220,7 @@ export const PagoFormModal = ({
 
         cuota?.ruta_activa === true &&
 
-        import.meta.env.DEV &&
+        RECUPERACION_DISPONIBLE &&
 
         PAGOS_REGISTRO_QA_MODE &&
 
@@ -392,7 +393,7 @@ export const PagoFormModal = ({
         if (
             procesandoRef.current ||
             resueltaRef.current ||
-            !import.meta.env.DEV
+            !RECUPERACION_DISPONIBLE
         ) return
 
         if (
@@ -1275,7 +1276,7 @@ export const PagoFormModal = ({
 
                                 <Button
                                     variant="secondary"
-                                    disabled={procesando || !sesionValida || !import.meta.env.DEV}
+                                    disabled={procesando || !sesionValida || !RECUPERACION_DISPONIBLE}
                                     onClick={() =>
                                         ejecutarOperacion('verificar')
                                     }

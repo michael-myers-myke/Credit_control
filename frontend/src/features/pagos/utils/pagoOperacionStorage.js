@@ -1,3 +1,4 @@
+import { RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 import {
     PAGOS_REGISTRO_QA_MODE,
     UUID_V4_REGEX,
@@ -99,7 +100,7 @@ const notificarCambio = usuarioId => {
 
 export const obtenerOperacionPendiente = usuarioId => {
 
-    if (!import.meta.env.DEV) return null
+    if (!RECUPERACION_DISPONIBLE) return null
 
     const contenido = localStorage.getItem(
         obtenerStorageKey(usuarioId)
@@ -251,7 +252,7 @@ export const ejecutarConBloqueoOperacion = async (
     callback
 ) => {
 
-    if (!import.meta.env.DEV) {
+    if (!RECUPERACION_DISPONIBLE) {
 
         throw new Error(
             'La recuperación de operaciones no está habilitada.'

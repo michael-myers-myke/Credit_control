@@ -1,8 +1,9 @@
+const { enProduccion } = require('../produccion');
 const permitirRegistroGastosQA = (req, res, next) => {
 
     const habilitado =
-        process.env.NODE_ENV === 'development' &&
-        process.env.GASTOS_REGISTRO_QA === 'true';
+        enProduccion() || (process.env.NODE_ENV === 'development' &&
+        process.env.GASTOS_REGISTRO_QA === 'true');
 
     if (!habilitado) {
 

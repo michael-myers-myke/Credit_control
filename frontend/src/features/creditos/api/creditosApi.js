@@ -1,3 +1,4 @@
+import { PRODUCCION_ACTIVA, RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 
 import {
     axiosClient,
@@ -21,7 +22,7 @@ const UUID_V4_REGEX =
 const validarModoQA = () => {
 
     if (
-        !import.meta.env.DEV ||
+        !RECUPERACION_DISPONIBLE ||
         !CREDITOS_REGISTRO_QA_MODE ||
         !CREDITOS_PREVIEW_QA_MODE
     ) {
@@ -134,7 +135,7 @@ export const obtenerCreditoPorId = async ({
 // Solicitar vista previa
 export const obtenerVistaPreviaCredito = async datos => {
 
-    if (!import.meta.env.DEV) {
+    if (!RECUPERACION_DISPONIBLE) {
 
         throw new Error(
             'Vista previa QA no disponible.'
@@ -335,8 +336,8 @@ export const anularCredito = async ({
 
     // Protección durante la integración
     if (
-        !import.meta.env.DEV ||
-        import.meta.env.VITE_CREDITOS_ANULACION_QA !== 'true'
+        !PRODUCCION_ACTIVA &&
+        (!RECUPERACION_DISPONIBLE || import.meta.env.VITE_CREDITOS_ANULACION_QA !== 'true')
     ) {
 
         throw new Error(

@@ -1,3 +1,4 @@
+import { PRODUCCION_ACTIVA } from '../../../config/operaciones'
 export const METODOS_PAGO = [
     'efectivo',
     'transferencia',
@@ -8,8 +9,7 @@ export const UUID_V4_REGEX =
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export const PAGOS_REGISTRO_QA_MODE =
-    import.meta.env.DEV &&
-    import.meta.env.VITE_PAGOS_REGISTRO_QA === 'true'
+    PRODUCCION_ACTIVA || (import.meta.env.DEV && import.meta.env.VITE_PAGOS_REGISTRO_QA === 'true')
 
 
 export const esIdValido = valor => (

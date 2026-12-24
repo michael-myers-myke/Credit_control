@@ -1623,8 +1623,9 @@ export const CreditoFormModal = ({
 
                             <p className="text-xs text-warning">
 
-                                {registroQAActivo
-
+                                {import.meta.env.PROD && registroQAActivo
+                                    ? 'Al confirmar se registrarán el crédito y sus cuotas. Revisa los datos antes de continuar.'
+                                    : registroQAActivo
                                     ? 'Modo QA persistente. La confirmación registra datos ficticios en PostgreSQL. Los reintentos reutilizan la misma clave de idempotencia.'
 
                                     : CREDITOS_PREVIEW_QA_MODE
@@ -1688,7 +1689,7 @@ export const CreditoFormModal = ({
 
                                                     ? 'La operación ya estaba registrada. No se generaron créditos ni cuotas adicionales.'
 
-                                                    : 'El crédito y sus cuotas fueron registrados correctamente en la base de datos de QA.'
+                                                    : 'El crédito y sus cuotas fueron registrados correctamente.'
 
                                                 : 'La prueba terminó correctamente. No se registró ningún crédito.'
 
@@ -2185,7 +2186,7 @@ export const CreditoFormModal = ({
 
                                             : registroQAActivo
 
-                                                ? 'Confirmar registro QA'
+                                                ? (import.meta.env.PROD ? 'Confirmar registro' : 'Confirmar registro QA')
 
                                                 : 'Simular registro'
 

@@ -1,3 +1,4 @@
+import { RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 import {
     axiosClient,
     capturarSesionSolicitud,
@@ -264,7 +265,7 @@ export const registrarPago = async operacion => {
 
 export const verificarOperacionPago = async operacion => {
 
-    if (!import.meta.env.DEV) {
+    if (!RECUPERACION_DISPONIBLE) {
 
         throw new Error(
             'La recuperación de operaciones QA está deshabilitada.'
