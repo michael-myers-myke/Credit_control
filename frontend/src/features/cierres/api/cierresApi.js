@@ -298,6 +298,7 @@ const verificarConexion = () => {
 // ==========================================
 
 export const cerrarDia = async ({
+    revision,
 
     datos,
 
@@ -327,7 +328,7 @@ export const cerrarDia = async ({
 
         url: '/cierres',
 
-        data: datosValidados
+        data: { ...datosValidados, revision }
 
     })
 

@@ -1,3 +1,4 @@
+const { saldoFinalCentavos } = require('../utils/saldoCaja');
 const {
     listarMovimientos,
     calcularCaja
@@ -63,7 +64,8 @@ const crearMovimientoController = async (req, res) => {
             usuarioId: req.user.id,
             tipo,
             monto,
-            descripcion
+            descripcion,
+            revision: req.body.revision
         });
 
         return res.status(201).json(movimiento);
@@ -211,11 +213,7 @@ const consultarCajaController = async (req, res) => {
         );
 
         // Calcular saldo acumulado
-        const cajaCentavos =
-            aCentavos(t.movimientos)
-            + aCentavos(t.cobrado_acum)
-            - aCentavos(t.prestado_acum)
-            - aCentavos(t.gastos_acum);
+        const cajaCentavos = saldoFinalCentavos(t);
 
         // Calcular neto completo del día
         const cajaDiaCentavos =

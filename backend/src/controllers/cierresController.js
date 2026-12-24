@@ -75,7 +75,8 @@ const cerrarDiaController = async (req, res) => {
         const cierre = await cerrarDiaService({
             rutaId: Number(ruta_id),
             usuarioId: req.user.id,
-            fecha
+            fecha,
+            revision: req.body.revision
         });
 
         return res.status(201).json(cierre);

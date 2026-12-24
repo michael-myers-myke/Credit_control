@@ -23,12 +23,29 @@ const obtenerSaldoCajaCentavos = async (
         client
     );
 
-    return (
-        aCentavos(totales.movimientos)
-        + aCentavos(totales.cobrado_acum)
-        - aCentavos(totales.prestado_acum)
-        - aCentavos(totales.gastos_acum)
-    );
+    return saldoFinalCentavos(totales);
+};
+
+const saldoFinalCentavos = totales => (
+    aCentavos(totales.movimientos)
+    + aCentavos(totales.cobrado_acum)
+    - aCentavos(totales.prestado_acum)
+    - aCentavos(totales.gastos_acum)
+);
+
+// Comparar bajo el bloqueo de la ruta, sin confiar en el cálculo del navegador.
+const validarImportesRevisados = (esperados, actuales) => {
+    const campos = Object.keys(actuales);
+    if (!campos.every(campo => typeof esperados?.[campo] === 'string' &&
+        /^-?\d{1,30}(?:\.\d{1,2})?$/.test(esperados[campo]))) {
+        throw new ErrorNegocio('Los importes revisados son inválidos o incompletos', 400);
+    }
+    if (campos.some(campo => aCentavos(esperados[campo]) !== actuales[campo])) {
+        throw new ErrorNegocio(
+            'La caja cambió. Actualiza y revisa los importes antes de confirmar.',
+            409
+        );
+    }
 };
 
 
@@ -58,6 +75,8 @@ const validarSaldoDisponible = async ({
 
 
 module.exports = {
+    saldoFinalCentavos,
+    validarImportesRevisados,
     obtenerSaldoCajaCentavos,
     validarSaldoDisponible
 };

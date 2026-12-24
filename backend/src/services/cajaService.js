@@ -20,6 +20,8 @@ const {
 } = require('../utils/contextoFinanciero');
 
 const {
+    validarImportesRevisados,
+    obtenerSaldoCajaCentavos,
     validarSaldoDisponible
 } = require('../utils/saldoCaja');
 
@@ -36,7 +38,8 @@ const registrarMovimiento = async ({
     usuarioId,
     tipo,
     monto,
-    descripcion
+    descripcion,
+    revision
 }) => {
 
     // Impedir devoluciones directas
@@ -100,14 +103,27 @@ const registrarMovimiento = async ({
         }
 
         // RF-02: Impedir retiros sin fondos
+        let disponible;
         if (tipo === 'retiro') {
 
-            await validarSaldoDisponible({
+            disponible = await validarSaldoDisponible({
                 rutaId: ruta.id,
                 fecha,
                 montoCentavos,
                 client
             });
+        }
+
+        // Los clientes anteriores no enviaban el saldo revisado.
+        if (revision !== undefined) {
+            if (typeof revision?.fecha !== 'string') {
+                throw new ErrorNegocio('Falta la fecha revisada', 400);
+            }
+            if (revision.fecha !== fecha) {
+                throw new ErrorNegocio('La fecha cambió. Consulta la caja de hoy.', 409);
+            }
+            disponible ??= await obtenerSaldoCajaCentavos(ruta.id, fecha, client);
+            validarImportesRevisados(revision, { caja_final: disponible });
         }
 
         // Registrar movimiento

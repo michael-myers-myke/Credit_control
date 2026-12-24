@@ -363,6 +363,7 @@ export const obtenerMovimientosCaja = async ({
 // ==========================================
 
 export const registrarMovimientoCaja = async ({
+    revision,
 
     datos,
 
@@ -392,7 +393,7 @@ export const registrarMovimientoCaja = async ({
 
         url: '/caja/movimientos',
 
-        data: datosValidados
+        data: { ...datosValidados, revision }
 
     })
 

@@ -318,6 +318,7 @@ export const CajaMovimientoModal = ({
             await mutation.mutateAsync({
 
                 datos: confirmacion.datos,
+                revision: { fecha, caja_final: confirmacion.saldoActual },
 
                 usuarioId,
 

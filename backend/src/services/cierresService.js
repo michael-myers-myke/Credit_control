@@ -1,4 +1,5 @@
 
+const { saldoFinalCentavos, validarImportesRevisados } = require('../utils/saldoCaja');
 const { ErrorNegocio } = require('../utils/errores');
 
 const {
@@ -64,7 +65,8 @@ const validarFechaOperacion = (fecha) => {
 const cerrarDiaService = async ({
     rutaId,
     usuarioId,
-    fecha
+    fecha,
+    revision
 }) => {
 
     return ejecutarTransaccion(async (client) => {
@@ -100,11 +102,16 @@ const cerrarDiaService = async ({
             client
         );
 
-        const cajaFinalCentavos =
-            aCentavos(totales.movimientos)
-            + aCentavos(totales.cobrado_acum)
-            - aCentavos(totales.prestado_acum)
-            - aCentavos(totales.gastos_acum);
+        const cajaFinalCentavos = saldoFinalCentavos(totales);
+        if (revision !== undefined) {
+            validarImportesRevisados(revision, {
+                caja_final: cajaFinalCentavos,
+                movimientos: aCentavos(totales.movimientos_dia),
+                cobrado: aCentavos(totales.cobrado_dia),
+                prestado: aCentavos(totales.prestado_dia),
+                gastos: aCentavos(totales.gastos_dia)
+            });
+        }
 
         // Registrar cierre
         const cierre = await crearCierre(

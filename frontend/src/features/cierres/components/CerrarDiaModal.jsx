@@ -386,6 +386,13 @@ export const CerrarDiaModal = ({
 
             const cierreRegistrado =
                 await mutation.mutateAsync({
+                    revision: {
+                        caja_final: resumen.caja_final,
+                        movimientos: resumen.dia.movimientos,
+                        cobrado: resumen.dia.cobrado,
+                        prestado: resumen.dia.prestado,
+                        gastos: resumen.dia.gastos
+                    },
 
                     datos: {
 
