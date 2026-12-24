@@ -91,6 +91,10 @@ export const CreditoPreview = ({
         : []
 
 
+    const ultima = cuotas.at(-1)
+    const hayAjuste = !isDemo && cuotas.length > 1 &&
+        Number(ultima.valor) > Number(cuotas[0].valor)
+
     // 4. Columnas del calendario
 
     const columns = [
@@ -420,6 +424,14 @@ export const CreditoPreview = ({
 
                         </div>
 
+
+                        {hayAjuste && (
+                            <p className="border-b border-border bg-primary/5 p-3 text-sm text-text">
+                                La última cuota de <strong>{formatMonto(ultima.valor)}</strong>
+                                {' '}vence el {formatFecha(ultima.fecha_vencimiento)} e incluye
+                                el ajuste de redondeo para completar el total del crédito.
+                            </p>
+                        )}
 
                         {/* Tabla de cuotas */}
 

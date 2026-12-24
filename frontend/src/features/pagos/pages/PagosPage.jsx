@@ -761,7 +761,7 @@ const PagosPageContent = ({ usuario }) => {
 
                             <p className="text-xs text-muted">
 
-                                {totalItems} registros encontrados
+                                {totalItems === 1 ? '1 registro encontrado' : `${totalItems} registros encontrados`}
 
                             </p>
 
