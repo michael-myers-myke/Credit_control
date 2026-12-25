@@ -49,7 +49,7 @@ export const DataTable = ({
     `}>
 
       <table className="
-        w-full text-sm text-left
+        responsive-table w-full text-sm text-left
         border-collapse
       ">
 
@@ -68,7 +68,7 @@ export const DataTable = ({
                 key={column.key}
                 scope="col"
                 className={`
-                  ${headerSpacing}
+                  ${headerSpacing} ${column.headerClassName ?? ''}
                   font-semibold whitespace-nowrap
                 `}
               >
@@ -138,7 +138,7 @@ export const DataTable = ({
               <tr
                 key={row[rowKey]}
                 className="
-                  hover:bg-background
+                  record-row hover:bg-background
                   transition-colors
                 "
               >
@@ -147,6 +147,7 @@ export const DataTable = ({
 
                   <td
                     key={column.key}
+                    data-label={column.header}
                     className={`
                       ${cellSpacing}
                       text-text

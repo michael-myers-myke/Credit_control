@@ -172,17 +172,8 @@ export const CierresTable = ({
 
             key: 'caja_final',
 
-            header: (
-
-                <span className="
-                    block text-right
-                ">
-
-                    Saldo final
-
-                </span>
-
-            ),
+            header: 'Saldo final',
+            headerClassName: 'text-right',
 
             render: cierre => (
 
@@ -235,17 +226,8 @@ export const CierresTable = ({
 
             key: 'acciones',
 
-            header: (
-
-                <span className="
-                    block text-center
-                ">
-
-                    Acciones
-
-                </span>
-
-            ),
+            header: 'Acciones',
+            headerClassName: 'text-center',
 
             render: cierre => (
 

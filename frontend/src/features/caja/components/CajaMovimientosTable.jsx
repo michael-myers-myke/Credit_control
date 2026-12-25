@@ -149,11 +149,8 @@ export const CajaMovimientosTable = ({
         {
             key: 'monto',
 
-            header: (
-                <span className="block text-right">
-                    Monto
-                </span>
-            ),
+            header: 'Monto',
+            headerClassName: 'text-right',
 
             render: movimiento => {
 

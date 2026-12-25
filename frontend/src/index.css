@@ -40,3 +40,74 @@
     cursor: pointer;
   }
 }
+
+/* Cada registro mantiene el orden de lectura y los encabezados para lectores de pantalla. */
+@media screen and (max-width: 767px) {
+  .responsive-table,
+  .responsive-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .responsive-table thead {
+    @apply sr-only;
+  }
+
+  .responsive-table .record-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .responsive-table .record-row td {
+    padding: 0;
+    min-width: 0;
+  }
+
+  .responsive-table .record-row td:first-child:nth-last-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .responsive-table .record-row td::before {
+    content: attr(data-label) / "";
+    display: block;
+    color: var(--color-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1rem;
+  }
+
+  .responsive-table .record-row td > * {
+    min-width: 0;
+    max-width: 100%;
+    text-align: left;
+  }
+
+  .responsive-table .record-row .whitespace-nowrap {
+    white-space: normal;
+  }
+
+  .responsive-table .record-row td > .flex {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.25rem;
+  }
+
+  .responsive-table .record-row button {
+    max-width: 100%;
+    padding-inline: 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .responsive-table td[colspan] {
+    display: block;
+  }
+
+  .responsive-table tr:has(> td[colspan]) {
+    display: block;
+  }
+}
