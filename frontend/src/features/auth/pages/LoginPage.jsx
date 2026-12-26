@@ -1,3 +1,4 @@
+import { InstallButton } from '../components/InstallButton'
 import { LoginBranding } from '../components/LoginBranding'
 import { LoginForm } from '../components/LoginForm'
 
@@ -45,6 +46,7 @@ export const LoginPage = () => {
 
           {/* Formulario */}
           <LoginForm />
+          <InstallButton />
 
           {/* Footer */}
           <footer className="
