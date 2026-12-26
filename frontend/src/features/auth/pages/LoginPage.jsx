@@ -19,18 +19,18 @@ export const LoginPage = () => {
       <section className="
         min-h-screen
         flex items-center justify-center
-        px-6 py-12 sm:px-12
+        px-6 py-5 sm:px-12 sm:py-12
       ">
 
         <div className="w-full max-w-md">
 
           {/* Identidad visual */}
-          <div className="mb-8">
+          <div className="mb-5 sm:mb-8">
 
             <img
               src={logo}
               alt="Credit Control"
-              className="size-20 object-contain mb-6"
+              className="size-14 sm:size-20 object-contain mb-3 sm:mb-6"
             />
 
             <h2 className="text-3xl font-bold text-text">

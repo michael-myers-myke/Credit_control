@@ -3,7 +3,6 @@ let pendingPrompt
 let installed = false
 
 window.addEventListener('beforeinstallprompt', event => {
-  if (!window.matchMedia?.('(max-width: 1023px), (pointer: coarse)').matches) return
   event.preventDefault()
   pendingPrompt = event
 })
