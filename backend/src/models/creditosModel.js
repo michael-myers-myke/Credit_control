@@ -125,7 +125,7 @@ const validarRutaParaCredito = async (
 
     // Bloquear cliente
     const result = await client.query(
-        `SELECT id, ruta_id
+        `SELECT id, ruta_id, activo
          FROM clientes
          WHERE id = $1
          FOR UPDATE`,
@@ -139,6 +139,10 @@ const validarRutaParaCredito = async (
             'Cliente no encontrado',
             404
         );
+    }
+
+    if (cliente.activo === false) {
+        throw new ErrorNegocio('El cliente está deshabilitado', 409);
     }
 
     if (cliente.ruta_id !== ruta.id) {

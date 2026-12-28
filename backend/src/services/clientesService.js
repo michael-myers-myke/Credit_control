@@ -2,6 +2,7 @@
 const { ErrorNegocio } = require('../utils/errores');
 
 const {
+    cambiarEstadoCliente,
     crearCliente,
     obtenerContextoCliente,
     obtenerClienteParaActualizar,
@@ -434,6 +435,10 @@ const actualizarClienteService = async ({
             );
         }
 
+        if (cliente.activo === false) {
+            throw new ErrorNegocio('El cliente está deshabilitado', 409);
+        }
+
         // 5. Bloquear dirección principal
         const direccionPrincipal =
             await obtenerDireccionPrincipalParaActualizar(
@@ -493,7 +498,37 @@ const actualizarClienteService = async ({
 };
 
 
+const { obtenerUsuarioParaActualizar } = require('../models/userModel');
+
+const cambiarEstadoClienteService = async ({ id, usuarioId, activo, documento }) => {
+    const clienteId = normalizarId(id, 'id');
+    if (typeof activo !== 'boolean' || typeof documento !== 'string') {
+        throw new ErrorNegocio('Estado o documento inválido', 400);
+    }
+
+    return ejecutarTransaccion(async client => {
+        const usuario = await obtenerUsuarioParaActualizar(usuarioId, client);
+        if (!usuario?.activo || usuario.rol !== 'admin') {
+            throw new ErrorNegocio('Se requiere un administrador activo', 403);
+        }
+
+        // Mismo bloqueo que el alta de crédito para evitar operaciones simultáneas.
+        const cliente = await obtenerClienteParaActualizar(clienteId, client);
+        if (!cliente) throw new ErrorNegocio('Cliente no encontrado', 404);
+        if (cliente.documento !== documento) {
+            throw new ErrorNegocio('El documento cambió. Actualiza la lista e intenta de nuevo.', 409);
+        }
+
+        const resultado = await cambiarEstadoCliente(clienteId, activo, client);
+        if (!resultado) {
+            throw new ErrorNegocio('El cliente tiene créditos activos o en mora.', 409);
+        }
+        return resultado;
+    });
+};
+
 module.exports = {
+    cambiarEstadoClienteService,
     crearClienteService,
     actualizarClienteService
 };

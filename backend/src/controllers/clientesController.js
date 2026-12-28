@@ -7,6 +7,7 @@ const {
 } = require('../models/clientesModel');
 
 const {
+    cambiarEstadoClienteService,
     crearClienteService,
     actualizarClienteService
 } = require('../services/clientesService');
@@ -247,7 +248,22 @@ const actualizarClienteController = async (req, res) => {
 };
 
 
+const cambiarEstadoClienteController = async (req, res) => {
+    try {
+        const resultado = await cambiarEstadoClienteService({
+            id: req.params.id,
+            usuarioId: req.user.id,
+            activo: req.body?.activo,
+            documento: req.body?.documento
+        });
+        return res.json(resultado);
+    } catch (error) {
+        return manejarErrorCliente(error, res, 'cambiar el estado de');
+    }
+};
+
 module.exports = {
+    cambiarEstadoClienteController,
     crearClienteController,
     listarClientesController,
     obtenerClienteController,

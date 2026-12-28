@@ -8,6 +8,7 @@ const { ErrorNegocio } = require('../utils/errores');
 const SELECT_CLIENTES = `
     SELECT
         cl.id,
+        cl.activo,
         cl.nombre,
         cl.documento,
         cl.telefono,
@@ -157,7 +158,7 @@ const listarClientesPorCobrador = async (cobradorId) => {
 
     const result = await pool.query(
         `${SELECT_CLIENTES}
-         WHERE r.cobrador_id = $1
+         WHERE r.cobrador_id = $1 AND cl.activo
          ORDER BY cl.id`,
         [cobradorId]
     );
@@ -331,7 +332,22 @@ const actualizarDireccionPrincipal = async (
 };
 
 
+// El servicio ya tiene bloqueada la fila del cliente.
+const cambiarEstadoCliente = async (id, activo, client) => {
+    const result = await client.query(
+        `UPDATE clientes SET activo = $2, actualizado_en = NOW()
+         WHERE id = $1 AND ($2 OR NOT EXISTS (
+             SELECT 1 FROM creditos
+             WHERE cliente_id = $1 AND estado IN ('activo', 'mora')
+         ))
+         RETURNING id, activo`,
+        [id, activo]
+    );
+    return result.rows[0];
+};
+
 module.exports = {
+    cambiarEstadoCliente,
     crearCliente,
     listarClientes,
     listarClientesPorCobrador,

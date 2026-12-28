@@ -21,6 +21,8 @@ export const ClientesTable = ({
     canManage = false,
     onView,
     onEdit,
+    onChangeStatus,
+    changingStatus,
     onCreateCredit
 
 }) => {
@@ -151,10 +153,12 @@ export const ClientesTable = ({
             render: cliente => {
 
                 const canEdit =
+                    cliente.activo !== false &&
                     cliente.ruta_activa === true &&
                     typeof onEdit === 'function'
 
                 const editLabel =
+                    cliente.activo === false ? 'Cliente deshabilitado' :
                     cliente.ruta_activa !== true
                         ? 'Edición no disponible para esta ruta'
                         : !onEdit
@@ -163,10 +167,12 @@ export const ClientesTable = ({
 
 
                 const canCreateCredit =
+                    cliente.activo !== false &&
                     cliente.ruta_activa === true &&
                     typeof onCreateCredit === 'function'
 
                 const creditLabel =
+                    cliente.activo === false ? 'Cliente deshabilitado' :
                     cliente.ruta_activa !== true
                         ? 'Acción no disponible para esta ruta'
                         : `Nuevo crédito para ${cliente.nombre}`
@@ -248,7 +254,17 @@ export const ClientesTable = ({
 
                         </Button>
 
-
+                        {onChangeStatus && typeof cliente.activo === 'boolean' && (
+                            <Button
+                                variant="ghost"
+                                disabled={changingStatus}
+                                onClick={() => onChangeStatus(cliente)}
+                                className={cliente.activo ? 'text-danger' : 'text-primary'}
+                                aria-label={`${cliente.activo ? 'Deshabilitar' : 'Reactivar'} a ${cliente.nombre}, documento ${cliente.documento}`}
+                            >
+                                {cliente.activo ? 'Deshabilitar' : 'Reactivar'}
+                            </Button>
+                        )}
                     </div>
 
                 )

@@ -2,6 +2,7 @@
 const express = require('express');
 
 const {
+    cambiarEstadoClienteController,
     crearClienteController,
     listarClientesController,
     obtenerClienteController,
@@ -52,5 +53,7 @@ router.put(
     actualizarClienteController
 );
 
+
+router.patch('/:id/estado', permitirRoles('admin'), cambiarEstadoClienteController);
 
 module.exports = router;

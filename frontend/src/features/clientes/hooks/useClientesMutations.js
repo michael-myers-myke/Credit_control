@@ -6,6 +6,7 @@ import {
 
 import {
     crearCliente,
+    cambiarEstadoCliente,
     actualizarCliente
 } from '../api/clientesApi'
 
@@ -51,4 +52,12 @@ export const useActualizarCliente = () => {
 
     })
 
+}
+
+export const useCambiarEstadoCliente = () => {
+    const queryClient = useQueryClient()
+    return useMutation({
+        mutationFn: cambiarEstadoCliente,
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['clientes'] })
+    })
 }

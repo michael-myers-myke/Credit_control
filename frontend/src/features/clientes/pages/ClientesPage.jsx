@@ -1,6 +1,8 @@
 import { RECUPERACION_DISPONIBLE } from '../../../config/operaciones'
 
-import { useState, useEffect } from 'react'
+import { toast } from 'sonner'
+import { useCambiarEstadoCliente } from '../hooks/useClientesMutations'
+import { useState, useEffect, useMemo } from 'react'
 
 import { Plus } from 'lucide-react'
 
@@ -80,7 +82,7 @@ const ClientesPageContent = ({ usuario }) => {
     // 2. Obtener clientes desde el backend
     const {
 
-        data: clientes = [],
+        data: registros = [],
         isPending,
         isError,
         error,
@@ -89,6 +91,27 @@ const ClientesPageContent = ({ usuario }) => {
 
     } = useClientes()
 
+
+    const esAdmin = usuario?.rol === 'admin'
+    const [verInactivos, setVerInactivos] = useState(false)
+    const cambio = useCambiarEstadoCliente()
+    const clientes = useMemo(() => registros.filter(cliente =>
+        (cliente.activo === false) === (esAdmin && verInactivos)
+    ), [registros, esAdmin, verInactivos])
+
+    const cambiarEstado = ({ id, nombre, documento, activo }) => {
+        if (!esAdmin || cambio.isPending) return
+        const accion = activo ? 'Deshabilitar' : 'Reactivar'
+        if (!window.confirm(
+            `¿${accion} a ${nombre} (documento ${documento}, ID ${id})?\nSe conservará su historial.`
+        )) return
+
+        cambio.mutate({ id, documento, activo: !activo }, {
+            onSuccess: () => toast.success(activo ? 'Cliente deshabilitado' : 'Cliente reactivado'),
+            onError: error => toast.error(error.response?.data?.message ||
+                'No se pudo cambiar el estado del cliente.')
+        })
+    }
 
     // 3. Administrar filtros
     const {
@@ -363,7 +386,7 @@ const ClientesPageContent = ({ usuario }) => {
 
         if (!canManage) return
 
-        if (!cliente || cliente.ruta_activa !== true) {
+        if (!cliente || cliente.activo === false || cliente.ruta_activa !== true) {
 
             return
 
@@ -478,7 +501,7 @@ const ClientesPageContent = ({ usuario }) => {
             cliente.id > 2147483647
         ) return
 
-        if (cliente.ruta_activa !== true) return
+        if (cliente.activo === false || cliente.ruta_activa !== true) return
 
         if (
             isModalOpen ||
@@ -539,7 +562,7 @@ const ClientesPageContent = ({ usuario }) => {
 
 
         // Buscar cliente dentro del listado autorizado
-        const cliente = clientes.find(
+        const cliente = registros.find(
 
             item => item.id === pendiente.datos.cliente_id
 
@@ -770,6 +793,18 @@ const ClientesPageContent = ({ usuario }) => {
 
                         <>
 
+                            {esAdmin && (
+                                <label className="flex items-center gap-2 text-sm">
+                                    <input type="checkbox" checked={verInactivos}
+                                        onChange={event => {
+                                            setVerInactivos(event.target.checked)
+                                            handleClearFilters()
+                                        }}
+                                    />
+                                    Mostrar solo clientes deshabilitados
+                                </label>
+                            )}
+
                             <ClientesStats
                                 clientes={clientes}
                             />
@@ -819,6 +854,8 @@ const ClientesPageContent = ({ usuario }) => {
                         hasFilters={hasFilters}
 
                         canManage={canManage}
+                        onChangeStatus={esAdmin ? cambiarEstado : undefined}
+                        changingStatus={cambio.isPending}
 
                         onEdit={
                             canManage

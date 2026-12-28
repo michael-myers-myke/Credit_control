@@ -52,3 +52,11 @@ export const actualizarCliente = async ({ id, datos }) => {
     return response.data
 
 }
+
+export const cambiarEstadoCliente = async ({ id, documento, activo }) => {
+    const response = await axiosClient.patch(`/clientes/${id}/estado`, {
+        documento,
+        activo
+    })
+    return response.data
+}
